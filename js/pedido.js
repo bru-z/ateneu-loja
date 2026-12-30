@@ -1,0 +1,101 @@
+/* =========================================================
+   ATENEU & CIA. — Página do pedido
+   =========================================================
+   Mostra o último pedido feito neste navegador. Quem diz se ele foi pago é o banco,
+   depois do aviso do Stripe: voltar do pagamento, sozinho, não confirma nada.
+   ========================================================= */
+(() => {
+  "use strict";
+
+  const { $, brl, esc, icon, sumsHTML } = Comum;
+  const params = new URLSearchParams(location.search);
+  let confirming = params.has("pago"); // voltou do Stripe com o pagamento feito
+  const priceChanged = params.has("conferir");
+  const POLL = 2500, POLL_FOR = 60000;
+
+  const editionName = kind => EDITIONS.find(e => e.k === kind)?.n ?? kind;
+  const time = iso => new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+
+  const BUTTONS = {
+    pay: `<button class="btn btn--gold" data-do="resume">Ir para o pagamento ${icon("arrow")}</button>`,
+    cancel: `<button class="order__link" data-do="cancel">Cancelar o pedido</button>`,
+    again: `<button class="btn btn--gold" data-do="load">Atualizar</button>`,
+    shop: `<a class="btn btn--ghost" href="index.html#acervo">Voltar à loja</a>`
+  };
+  // [ícone, título, texto, botões]
+  function describe(o) {
+    const pickup = o.delivery === "retirada";
+    switch (o.status) {
+      case "pendente":
+        if (confirming) return ["clock", "Confirmando o pagamento…", "Costuma levar poucos segundos.", []];
+        if (new Date(o.expires_at) < new Date()) return ["clock", "O prazo para pagar terminou", "Nada foi cobrado, e os livros já vão voltar para a estante. Sua sacola continua guardada.", ["shop"]];
+        return ["clock", "Falta o pagamento", `${priceChanged ? "Os preços mudaram enquanto você escolhia: confira o novo total. " : ""}Seus livros estão reservados até as ${time(o.expires_at)}.`, ["pay", "shop", "cancel"]];
+      case "pago": return ["check", "Pagamento confirmado", pickup ? "Obrigado! A livraria já vai separar os seus livros." : "Obrigado! A livraria já vai preparar a sua entrega.", ["shop"]];
+      case "separado": return ["book", pickup ? "Pronto para retirar" : "Pedido separado", pickup ? "Seus livros esperam por você na livraria." : "Seus livros já saíram da estante e logo seguem viagem.", ["shop"]];
+      case "enviado": return ["book", pickup ? "Pedido retirado" : "Pedido a caminho", "Boa leitura!", ["shop"]];
+      case "cancelado": return ["back", "Pedido cancelado", "Nada foi cobrado, e os livros voltaram para a estante.", ["shop"]];
+      default: return ["quill", "Pagamento em conferência", "A livraria vai conferir este pagamento antes de separar os livros.", ["shop"]];
+    }
+  }
+
+  let shown = "";
+  function show([ic, title, text, buttons], order) {
+    const now = JSON.stringify([title, text, order]);
+    if (now === shown) return; // nada mudou: não repete o aviso para o leitor de tela
+    shown = now;
+    $("#status").classList.toggle("is-waiting", !buttons.length);
+    $("#status").innerHTML = `<svg class="ic ic--xl"><use href="#i-${ic}"/></svg><h1 tabindex="-1">${title}</h1><p>${text}</p>`;
+    $("#actions").innerHTML = buttons.map(b => BUTTONS[b]).join("");
+    $("#order").hidden = !order;
+    if (!order) return;
+    const subtotal = order.total_cents - order.shipping_cents;
+    $("#order").innerHTML = `<h2>Pedido nº ${esc(order.number)}</h2>
+      <ul class="order__list">${order.items.map(i => `<li><span>${i.quantity} × ${esc(i.title)} <small>${editionName(i.kind)}</small></span><span class="price">${brl(i.price_cents * i.quantity)}</span></li>`).join("")}</ul>
+      <dl class="sums">${sumsHTML(subtotal, order.delivery, order.shipping_cents)}</dl>`;
+  }
+
+  const since = Date.now();
+  async function load() {
+    let order;
+    try { order = await Checkout.view(); }
+    catch (e) {
+      console.warn(`Pedido indisponível (${e.message}).`);
+      if (confirming && Date.now() - since < POLL_FOR) return setTimeout(load, POLL);
+      return show(["quill", "Não foi possível abrir o pedido", "Confira a internet e tente de novo. O que você já fez está guardado.", ["again", "shop"]]);
+    }
+    if (!order) return show(["book", "Nenhum pedido por aqui", "O último pedido aparece só no navegador em que foi feito.", ["shop"]]);
+    if (confirming && order.status === "pendente") {
+      if (Date.now() - since > POLL_FOR) {
+        return show(["clock", "O pagamento ainda não apareceu", "Às vezes a confirmação demora alguns minutos. Seu pedido está guardado: volte a esta página daqui a pouco.", ["again", "shop"]], order);
+      }
+      setTimeout(load, POLL);
+    }
+    show(describe(order), order);
+  }
+
+  $("#actions").addEventListener("click", async e => {
+    const action = e.target.closest("[data-do]")?.dataset.do;
+    if (!action) return;
+    const actions = $("#actions");
+    actions.inert = true;
+    try {
+      if (action === "resume") {
+        const url = await Checkout.resume();
+        if (url) { location.href = url; return; }
+      }
+      if (action === "cancel") await Checkout.cancel();
+      await load();
+    } catch (err) {
+      console.warn(`Pagamento indisponível (${err.message}).`);
+      shown = "";
+      show(["quill", "O pagamento não respondeu", "Nada mudou no seu pedido. Tente de novo daqui a pouco.", ["again", "shop"]]);
+    }
+    actions.inert = false;
+    $("#status h1").focus(); // o botão usado pode ter saído da tela
+  });
+
+  // de volta a esta aba (ou com o botão do navegador), a situação pode ser outra
+  addEventListener("pageshow", e => { if (e.persisted) location.reload(); });
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && !confirming) load(); });
+  load();
+})();

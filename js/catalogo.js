@@ -11,7 +11,7 @@ const Catalog = (() => {
 
   const TIMEOUT = 4000; // depois disso, o site abre com os livros de js/data.js
   const FREE_SHIPPING = 20000; // só para quando o banco não responde: o valor certo está na tabela settings
-  const db = (typeof LOJA === "object" && LOJA?.banco) || {};
+  const db = Comum.shop.banco || {};
 
   const norm = s => String(s).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 
@@ -25,10 +25,10 @@ const Catalog = (() => {
     // o Supabase devolve no máximo 1.000 livros por vez; !inner deixa de fora o livro sem nenhuma edição à venda
     const [rows, [settings]] = await Promise.all([
       read("books?select=id,title,author,year,genres,country,pages,synopsis,featured,editions!inner(kind,price_cents,stock)&order=position", signal),
-      read("settings?select=free_shipping_cents", signal)
+      read("settings?select=free_shipping_cents,shipping_cents", signal)
     ]);
     if (!rows.length) throw new Error("nenhum livro cadastrado");
-    return { books: rows.map(toBook), freeShipping: settings.free_shipping_cents };
+    return { books: rows.map(toBook), freeShipping: settings.free_shipping_cents, shipping: settings.shipping_cents };
   }
   const toBook = r => complete({
     id: r.id, t: r.title, a: r.author, y: r.year, g: r.genres, o: r.country, p: r.pages, s: r.synopsis, best: r.featured,
@@ -49,9 +49,12 @@ const Catalog = (() => {
   const hash = s => { let h = 2166136261; for (const c of s) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; };
   function complete(b) {
     const h = hash(b.t + b.a);
-    const main = b.eds.find(e => e.stock !== 0) || b.eds[0]; // a edição do cartão: a primeira que ainda tem estoque
     return {
-      ...b, h, main, price: main.price, stock: main.stock !== 0,
+      ...b, h,
+      // calculados na hora: o estoque pode mudar com o site aberto
+      get main() { return this.eds.find(e => e.stock !== 0) || this.eds[0]; }, // a edição do cartão: a primeira que ainda tem estoque
+      get price() { return this.main.price; },
+      get stock() { return this.main.stock !== 0; },
       rating: (4.3 + (h % 7) / 10).toFixed(1),
       era: ERAS.find(e => b.y >= e.min && b.y <= e.max).k,
       vit: ["Inglaterra", "Escócia", "Irlanda"].includes(b.o) && b.y >= 1837 && b.y <= 1901

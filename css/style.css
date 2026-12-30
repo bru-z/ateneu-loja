@@ -1044,12 +1044,37 @@ button.tag:hover { background: var(--gold); color: var(--bg); }
 .order__list .price { font-size: 1rem; white-space: nowrap; }
 .order__way { font-size: 1rem; line-height: 1.35; }
 .order__demo { font-size: .95rem; line-height: 1.35; font-style: italic; color: var(--text-2); text-align: center; }
+.notice { padding: 14px 16px; border-left: 2px solid var(--gold); background: color-mix(in srgb, var(--gold) 10%, transparent); font-size: 1.05rem; line-height: 1.35; outline: none; }
+.drawer__body > .order__link { margin-top: 10px; }
+.drawer__empty .order__link { justify-self: center; }
+.sums { margin: 0; display: grid; gap: 6px; }
+.sums div { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; }
+.sums dd { margin: 0; }
 .order--sent { justify-items: center; text-align: center; padding-top: 50px; }
 .order--sent > .ic { color: var(--gold-ink); }
 .order--sent p { color: var(--text-2); max-width: 24em; }
 .order--sent .btn { width: min(100%, 280px); justify-content: center; }
 .order--sent .order__link { justify-self: center; }
 .order--sent .order__link + .order__link { margin-top: -14px; }
+
+/* ---------- Página do pedido (pedido.html) ---------- */
+.receipt { min-height: 100vh; min-height: 100svh; display: grid; align-content: start; justify-items: center; gap: 34px; padding: clamp(20px, 5vh, 56px) var(--gutter) 40px; }
+.receipt main { position: relative; width: min(100%, 560px); padding: 44px 40px 40px; display: grid; gap: 24px; background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--radius); box-shadow: var(--shadow); }
+.receipt main::before { content: ""; position: absolute; inset: 7px; border: 1px solid var(--line); pointer-events: none; }
+.receipt main > * { position: relative; }
+.receipt__status { display: grid; justify-items: center; gap: 12px; text-align: center; }
+.receipt__status .ic { color: var(--gold-ink); }
+.receipt__status h1 { font-size: clamp(1.5rem, 6vw, 1.9rem); font-weight: 400; text-wrap: balance; outline: none; }
+.receipt__status p { color: var(--text-2); line-height: 1.4; text-wrap: balance; }
+.receipt__status.is-waiting .ic { animation: breathe 1.8s ease-in-out infinite; }
+@keyframes breathe { 50% { opacity: .35; } }
+.receipt__order { display: grid; gap: 14px; }
+.receipt__order h2 { font-size: .9rem; letter-spacing: .12em; color: var(--text-2); }
+.receipt__actions { display: grid; gap: 10px; }
+.receipt__actions .btn { justify-content: center; }
+.receipt__actions .order__link { justify-self: center; }
+.receipt__actions[inert] { opacity: .6; }
+.receipt .footer__legal { text-align: center; }
 
 /* ---------- Menu mobile ---------- */
 .mobile-menu { background: var(--bg); display: grid; place-content: safe center; overflow-y: auto; padding: 20px 0; text-align: center; opacity: 0; transition: opacity .5s, visibility .5s; }
@@ -1248,6 +1273,7 @@ button.tag:hover { background: var(--gold); color: var(--bg); }
   .drawer__head, .drawer__body, .drawer__foot { padding-inline: 16px; }
   .tab { padding-inline: 10px; }
   .ditem { gap: 12px; }
+  .receipt main { padding: 34px 22px 28px; }
 
   /* sem mouse não há "passar por cima": o coração fica sempre visível, no pé da capa */
   .bcard__wish { opacity: 1; transform: none; top: auto; bottom: 2px; right: 10px; width: 44px; height: 44px; padding: 5px; background-clip: content-box; backdrop-filter: none; }

@@ -4,31 +4,24 @@
 (async () => {
   "use strict";
 
-  const $ = (s, el = document) => el.querySelector(s);
-  const $$ = (s, el = document) => [...el.querySelectorAll(s)];
-  setTimeout(() => $("#preloader").classList.add("done"), 6000); // segurança: a abertura sai mesmo se algo falhar
-  const storage = area => ({
-    get(k, d) { try { const v = window[area].getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
-    set(k, v) { try { window[area].setItem(k, JSON.stringify(v)); } catch (e) { /* sem armazenamento */ } }
-  });
-  const store = storage("localStorage"), tabStore = storage("sessionStorage"); // o segundo vale só para esta aba
+  const { $, $$, brl, esc, icon, sumsHTML, store, tabStore, shop } = Comum;
   const { norm } = Catalog;
-  const brl = cents => (cents / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
-  const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  setTimeout(() => $("#preloader").classList.add("done"), 6000); // segurança: a abertura sai mesmo se algo falhar
   const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const finePointer = matchMedia("(pointer: fine)").matches;
   const phone = matchMedia("(max-width: 600px)"); // mesmo limite do CSS
   const yearLabel = y => y < 0 ? `c. ${-y} a.C.` : y < 1500 ? `c. ${y}` : String(y);
-  const icon = id => `<svg class="ic"><use href="#i-${id}"/></svg>`;
   const opens = b => `role="button" tabindex="0" aria-label="Abrir a ficha de ${esc(b.t)}"`;
   const shuffle = a => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 
   /* ---------------- Livros ---------------- */
   // do banco ou, sem ele, de js/data.js; enquanto isso, a tela de abertura continua
-  const { books: BOOKS, freeShipping: FREE_SHIPPING, online } = await Catalog.load();
+  const [{ books: BOOKS, freeShipping: FREE_SHIPPING, shipping: SHIPPING, online }, reserved] = await Promise.all([Catalog.load(), Checkout.reserved()]);
   const shelf = new Map(BOOKS.map(b => [b.id, b]));
   const byId = id => shelf.get(id);
   const editionOf = i => byId(i.id)?.eds.find(e => e.k === i.ed); // i: item da sacola
+  // o que está reservado em um pedido ainda não pago desta pessoa continua disponível para ela
+  if (online) reserved.map(r => [editionOf({ id: r.book, ed: r.ed }), r.qty]).forEach(([e, qty]) => { if (e) e.stock += qty; });
   const works = n => `${n} ${n === 1 ? "obra" : "obras"}`;
   const SOLD_OUT = `<span class="sold-out">Esgotado</span>`;
 
@@ -74,8 +67,6 @@
 
   /* ---------------- Tema ---------------- */
   const root = document.documentElement;
-  const savedTheme = store.get("ateneu-theme", null);
-  if (savedTheme) root.dataset.theme = savedTheme;
 
   // no celular, o botão de tema fica no menu e a busca ocupa o lugar dele no topo
   [$("#themeBtn"), $("#themeBtnMenu")].forEach(btn => btn.addEventListener("click", e => {
@@ -641,7 +632,9 @@
   /* ---------------- Sacola & favoritos ---------------- */
   const drawer = $("#drawer");
   let tab = "cart";
-  let step = "cart"; // etapas da sacola: "cart" → "order" (entrega ou retirada) → "sent" (WhatsApp aberto)
+  let step = "cart"; // etapas da sacola: "cart" → "order" (entrega ou retirada) → pagamento online ou "sent" (WhatsApp aberto)
+  let notice = ""; // aviso no alto da sacola
+  let payDown = !online; // sem pagamento online, o pedido segue pelo WhatsApp
   const order = { way: "entrega", note: "" };
   const WAYS = [
     { k: "entrega", n: "Entrega", d: "endereço combinado na conversa" },
@@ -656,7 +649,7 @@
   const itemPrice = i => editionOf(i).price;
   const subtotal = () => buying().reduce((s, i) => s + itemPrice(i) * qtyOf(i), 0);
 
-  function saveCart() { step = "cart"; storeCart(); updateCounts(); if (drawer.classList.contains("open")) renderDrawer(); }
+  function saveCart() { step = "cart"; notice = ""; storeCart(); updateCounts(); if (drawer.classList.contains("open")) renderDrawer(); }
   function saveWish() { storeWish(); updateCounts(); if (drawer.classList.contains("open")) renderDrawer(); }
   function updateCounts() {
     const c = cartQty(), w = wish.size;
@@ -669,7 +662,7 @@
     const item = cart.find(i => i.id === id && i.ed === ed) || { id, ed, qty: 0 };
     if (qtyOf(item) >= left(item)) {
       const n = left(item);
-      if (n) toast(n === 1 ? "A última unidade já está na sua sacola" : `As ${n} unidades em estoque já estão na sua sacola`, "bag");
+      toast(n === 0 ? "Esta edição acabou de esgotar" : n === 1 ? "A última unidade já está na sua sacola" : `As ${n} unidades em estoque já estão na sua sacola`, "bag");
       return;
     }
     item.qty = qtyOf(item) + 1;
@@ -711,8 +704,6 @@
   }
 
   /* Pedido pelo WhatsApp */
-  // se js/config.js tiver um erro de digitação, o site abre do mesmo jeito, sem o número
-  const shop = (typeof LOJA === "object" && LOJA) || {};
   const shopName = shop.nome || "Ateneu & Cia.";
   const whatsDigits = String(shop.whatsapp || "").replace(/\D/g, "");
   // só aceita 55 + DDD + número: incompleto, o pedido poderia ir para um desconhecido
@@ -767,16 +758,68 @@
     const target = $("#stepTitle") || $("#checkout");
     if (target) target.focus({ preventScroll: true });
   }
-  function renderOrder(body, foot) {
+  const orderList = () => `<h4>Seu pedido</h4>
+      <ul class="order__list">${buying().map(i => `<li><span>${qtyOf(i)} × ${esc(byId(i.id).t)} <small>${editionOf(i).n}</small></span><span class="price">${brl(itemPrice(i) * qtyOf(i))}</span></li>`).join("")}</ul>`;
+
+  /* Pagamento online */
+  let leaving = false;
+  function renderPay(body, foot) {
+    const gift = subtotal() >= FREE_SHIPPING;
+    const shipping = () => order.way === "retirada" || gift ? 0 : SHIPPING;
+    const ways = [{ ...WAYS[0], d: gift ? "frete grátis" : `frete de ${brl(SHIPPING)}` }, { ...WAYS[1], d: "na livraria, sem frete" }];
     body.innerHTML = `<div class="order">
       <button class="order__link" data-step="cart">Voltar à sacola</button>
       <h3 id="stepTitle" tabindex="-1">Como prefere receber?</h3>
-      <div class="order__ways" role="radiogroup" aria-labelledby="stepTitle">
-        ${WAYS.map(w => `<label class="edition"><input type="radio" name="way" value="${w.k}" ${w.k === order.way ? "checked" : ""}/><b>${w.n}</b><small>${w.d}</small></label>`).join("")}
-      </div>
+      ${wayPicker(ways)}
+      ${orderList()}
+      ${gift ? `<p class="order__way">Um marcador de página vai de brinde.</p>` : ""}
+    </div>`;
+    foot.innerHTML = `<dl class="sums" id="sums" aria-live="polite"></dl>
+      <button class="btn btn--gold" id="pay">Ir para o pagamento ${icon("arrow")}</button>
+      <p class="order__demo">Demonstração: a loja é fictícia e nada é cobrado. Por isso, não pedimos endereço.</p>`;
+    const refresh = () => { $("#sums").innerHTML = sumsHTML(subtotal(), order.way, shipping()); };
+    refresh();
+    $$("input[name=way]", body).forEach(r => r.addEventListener("change", () => { order.way = r.value; refresh(); }));
+    $("#pay").addEventListener("click", () => pay(subtotal() + shipping()));
+  }
+  async function pay(shownTotal) {
+    const btn = $("#pay"), body = $("#drawerBody");
+    if (leaving) return;
+    leaving = body.inert = true;
+    btn.setAttribute("aria-disabled", "true");
+    btn.textContent = "Reservando os livros…";
+    try {
+      const res = await Checkout.start(buying().map(i => ({ book: i.id, ed: i.ed, qty: qtyOf(i) })), order.way);
+      if (res.missing) {
+        res.missing.forEach(m => { const e = editionOf({ id: m.book, ed: m.ed }); if (e) e.stock = m.left; });
+        notice = "O estoque mudou enquanto você escolhia. Confira a sua sacola antes de continuar.";
+        updateCounts(); render();
+      } else {
+        // preço mudado com o site aberto: a página do pedido mostra o novo total antes do pagamento
+        location.href = res.paid ? "pedido.html" : res.total === shownTotal ? res.url : "pedido.html?conferir";
+        return;
+      }
+    } catch (e) {
+      console.warn(`Pagamento indisponível (${e.message}).`);
+      payDown = true;
+    }
+    leaving = body.inert = false;
+    goToStep(payDown ? "order" : "cart");
+  }
+  // quem volta com o botão do navegador encontra a sacola como ela está agora
+  addEventListener("pageshow", e => { if (e.persisted && leaving) location.reload(); });
+
+  const wayPicker = ways => `<div class="order__ways" role="radiogroup" aria-labelledby="stepTitle">
+        ${ways.map(w => `<label class="edition"><input type="radio" name="way" value="${w.k}" ${w.k === order.way ? "checked" : ""}/><b>${w.n}</b><small>${w.d}</small></label>`).join("")}
+      </div>`;
+  function renderOrder(body, foot) {
+    body.innerHTML = `<div class="order">
+      <button class="order__link" data-step="cart">Voltar à sacola</button>
+      ${online ? `<div class="notice"><p>O pagamento online não respondeu, e nada foi cobrado. Tente de novo ou envie o pedido pelo WhatsApp.</p><button class="order__link" data-retry>Tentar o pagamento de novo</button></div>` : ""}
+      <h3 id="stepTitle" tabindex="-1">Como prefere receber?</h3>
+      ${wayPicker(WAYS)}
       <label class="order__note"><span>Observação (opcional)</span><textarea id="orderNote" rows="3" maxlength="300" placeholder="Ex.: é para presente">${esc(order.note)}</textarea></label>
-      <h4>Seu pedido</h4>
-      <ul class="order__list">${buying().map(i => `<li><span>${qtyOf(i)} × ${esc(byId(i.id).t)} <small>${editionOf(i).n}</small></span><span class="price">${brl(itemPrice(i) * qtyOf(i))}</span></li>`).join("")}</ul>
+      ${orderList()}
     </div>`;
     foot.innerHTML = `<div class="subtotal"><span>Subtotal</span><span class="price">${brl(subtotal())}</span></div>
       <p class="order__way" id="orderWay" aria-live="polite"></p>
@@ -803,19 +846,20 @@
     foot.innerHTML = "";
   }
 
+  const lastOrder = () => online && Checkout.exists() ? `<a class="order__link" href="pedido.html">Ver meu último pedido</a>` : "";
   function renderDrawer() {
     $$(".tab", drawer).forEach(t => t.classList.toggle("is-active", t.dataset.tab === tab));
     const body = $("#drawerBody"), foot = $("#drawerFoot");
     if (tab === "cart") {
       if (!cart.length) {
-        body.innerHTML = `<div class="drawer__empty"><svg class="ic ic--xl"><use href="#i-bag"/></svg><p>Sua sacola ainda está vazia.<br>As estantes aguardam.</p><button class="btn btn--ghost btn--sm" data-go>Explorar o acervo</button></div>`;
+        body.innerHTML = `<div class="drawer__empty"><svg class="ic ic--xl"><use href="#i-bag"/></svg><p>Sua sacola ainda está vazia.<br>As estantes aguardam.</p><button class="btn btn--ghost btn--sm" data-go>Explorar o acervo</button>${lastOrder()}</div>`;
         foot.innerHTML = "";
       } else if (step === "order") {
-        renderOrder(body, foot);
+        (payDown ? renderOrder : renderPay)(body, foot);
       } else if (step === "sent") {
         renderSent(body, foot);
       } else {
-        body.innerHTML = cart.map((i, idx) => {
+        body.innerHTML = (notice ? `<p class="notice" id="stepTitle" tabindex="-1">${notice}</p>` : "") + cart.map((i, idx) => {
           const b = byId(i.id), qty = qtyOf(i), full = qty >= left(i);
           return `<div class="ditem">
             <div data-open="${b.id}">${cover(b)}</div>
@@ -823,7 +867,7 @@
               ${qty ? `<div class="qty"><button data-dec="${idx}" aria-label="Diminuir">${icon("minus")}</button><span>${qty}</span><button data-inc="${idx}" aria-label="Aumentar" ${full ? `aria-disabled="true"` : ""}>${icon("plus")}</button></div>${full ? `<small>Só há ${qty} em estoque</small>` : ""}` : SOLD_OUT}</div>
             <div class="ditem__side">${qty ? `<span class="price">${brl(itemPrice(i) * qty)}</span>` : ""}<button class="ditem__rm" data-rm="${idx}" aria-label="Remover">${icon("trash")}</button></div>
           </div>`;
-        }).join("");
+        }).join("") + lastOrder();
         if (!buying().length) { foot.innerHTML = `<p class="ship">Os livros da sua sacola esgotaram. Quando voltarem, estarão aqui.</p>`; return; }
         const st = subtotal(), goal = FREE_SHIPPING, pct = Math.min(100, st / goal * 100);
         foot.innerHTML = `<div class="ship">${st >= goal ? "Frete grátis garantido — e um marcador de página de brinde." : `Faltam <b>${brl(goal - st)}</b> para o frete grátis.`}<div class="ship__bar"><i style="width:${pct}%"></i></div></div>
@@ -854,6 +898,7 @@
     else if (t.dataset.addw !== undefined) { addToCart(t.dataset.addw, byId(t.dataset.addw).main.k, t); }
     else if (t.dataset.open !== undefined) { openBook(t.dataset.open); }
     else if (t.dataset.step !== undefined) { goToStep(t.dataset.step); }
+    else if (t.hasAttribute("data-retry")) { payDown = false; goToStep("order"); }
     else if (t.hasAttribute("data-copy")) { copyOrder(); }
     else if (t.hasAttribute("data-empty")) { cart = []; waiting.cart = []; order.note = ""; saveCart(); toast("Sacola esvaziada", "bag"); $("[data-go]", drawer).focus(); }
     else if (t.hasAttribute("data-go")) { closeDrawer(); $("#acervo").scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth" }); }
@@ -866,7 +911,7 @@
   });
   $$(".tab", drawer).forEach(t => t.addEventListener("click", () => { tab = t.dataset.tab; renderDrawer(); }));
   function openDrawer(which) {
-    if (step === "order") step = "cart";
+    if (step === "order" && !leaving) step = "cart";
     $("#toasts").innerHTML = ""; // os avisos cobririam os botões da sacola
     tab = which; renderDrawer();
     setLayer(drawer, true);

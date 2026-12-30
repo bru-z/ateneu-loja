@@ -1,0 +1,98 @@
+// Chamada pela loja: abre, retoma ou cancela o pagamento de um pedido.
+import { closeOrder, DbError, rpc, siteUrl, stripe } from "../_shared/comum.ts";
+
+const KINDS: Record<string, string> = { "brochura": "Brochura", "capa-dura": "Capa dura", "colecionador": "Colecionador" };
+
+type Order = {
+  id: string; session: string | null; status: string; expires_at: string; shipping_cents: number; total_cents: number;
+  items: { title: string; kind: string; price_cents: number; quantity: number }[];
+};
+
+// Tudo o que vai para o Stripe sai do pedido gravado: com o mesmo pedido, o Stripe devolve a mesma sessão.
+const openPayment = (order: Order) => {
+  const line = (name: string, cents: number, quantity: number) =>
+    ({ quantity, price_data: { currency: "brl", unit_amount: cents, product_data: { name } } });
+  return stripe.checkout.sessions.create({
+    mode: "payment",
+    locale: "pt-BR",
+    // só estes dois, mesmo que haja outros ligados no painel do Stripe: um boleto seguraria o estoque por dias
+    allowed_payment_method_types: ["card", "pix"],
+    payment_method_options: { pix: { expires_after_seconds: 900 } },
+    line_items: [
+      ...order.items.map((i) => line(`${i.title} (${KINDS[i.kind]})`, i.price_cents, i.quantity)),
+      ...(order.shipping_cents ? [line("Entrega", order.shipping_cents, 1)] : []),
+    ],
+    adaptive_pricing: { enabled: false }, // sempre em reais, mesmo para quem abre de outro país
+    metadata: { order_id: order.id },
+    // já preenchido, para ninguém digitar o e-mail de verdade em uma demonstração
+    customer_email: "cliente@example.com",
+    custom_text: {
+      submit: {
+        message: "Demonstração: nada é cobrado. Cartão de teste: 4242 4242 4242 4242, validade futura e qualquer código. No Pix, use o CPF 000.000.000-00 e clique em Simular digitalização.",
+      },
+    },
+    expires_at: Date.parse(order.expires_at) / 1000,
+    success_url: `${siteUrl()}/pedido.html?pago`,
+    cancel_url: `${siteUrl()}/pedido.html`,
+  }, { idempotencyKey: `pedido-${order.id}` });
+};
+
+// O que é esperado (faltou estoque, pedido encerrado) volta como resposta comum; erro é só o que deu errado.
+type Answer = Promise<Record<string, unknown>>;
+
+async function create(code: string, items: unknown, delivery: unknown): Answer {
+  const order = await rpc("create_order", { p_code: code, p_items: items, p_delivery: delivery });
+  if (order.missing) return { missing: order.missing };
+  // vencido, mas a rotina ainda não passou: encerra agora, para os livros voltarem ao estoque
+  const overdue = Date.parse(order.expires_at) < Date.now();
+  const status = overdue && order.status === "pendente" ? await closeOrder(order.id, order.session) : order.status;
+  if (overdue || status !== "pendente") return { closed: status };
+  let session;
+  try {
+    session = await openPayment(order);
+  } catch (e) {
+    // o endereço de pagamento não chega a ninguém: o estoque pode voltar na hora
+    await rpc("settle_order", { p_order: order.id, p_outcome: "cancelado" });
+    throw e;
+  }
+  await rpc("set_order_session", { p_order: order.id, p_session: session.id });
+  return { url: session.url, total: order.total_cents };
+}
+
+async function resume(code: string): Answer {
+  const [order] = await rpc("get_order_session", { p_code: code });
+  if (order?.status !== "pendente" || !order.session) return { url: null };
+  const session = await stripe.checkout.sessions.retrieve(order.session);
+  return { url: session.url }; // null: já foi pago ou venceu
+}
+
+async function cancel(code: string): Answer {
+  const [order] = await rpc("get_order_session", { p_code: code });
+  return { status: order?.status === "pendente" ? await closeOrder(order.id, order.session) : order?.status ?? null };
+}
+
+const ACTIONS = new Map([["create", create], ["resume", resume], ["cancel", cancel]]);
+
+Deno.serve(async (req) => {
+  const site = siteUrl();
+  const headers = {
+    "access-control-allow-origin": site,
+    "access-control-allow-headers": "content-type",
+    "vary": "origin",
+    "cache-control": "no-store",
+  };
+  if (req.method === "OPTIONS") return new Response(null, { status: 204, headers });
+  const reply = (status: number, body: unknown) => Response.json(body, { status, headers });
+  if (req.method !== "POST" || req.headers.get("origin") !== site) return reply(403, { error: "forbidden" });
+
+  try {
+    const { action, code, items, delivery } = await req.json().catch(() => ({}));
+    const run = ACTIONS.get(action);
+    if (!run || typeof code !== "string") return reply(400, { error: "invalid" });
+    return reply(200, await run(code, items, delivery));
+  } catch (e) {
+    if (e instanceof DbError && e.code.startsWith("22")) return reply(400, { error: "invalid" });
+    console.error("checkout:", (e as Error).message); // sem dados do comprador nem o código do pedido
+    return reply(502, { error: "unavailable" });
+  }
+});

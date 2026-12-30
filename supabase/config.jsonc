@@ -15,6 +15,12 @@
   "storage": { "enabled": false },
   "studio": { "enabled": false },
   "local_smtp": { "enabled": false },
-  "edge_runtime": { "enabled": false },
-  "analytics": { "enabled": false }
+  "analytics": { "enabled": false },
+
+  // As três funções recebem chamadas sem login: cada uma confere, no próprio código, quem está chamando.
+  "functions": {
+    "checkout": { "verify_jwt": false },
+    "stripe-webhook": { "verify_jwt": false },
+    "expire-orders": { "verify_jwt": false }
+  }
 }
