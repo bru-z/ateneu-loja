@@ -10,6 +10,7 @@
   const { $, brl, esc, icon, sumsHTML } = Comum;
   const params = new URLSearchParams(location.search);
   let confirming = params.has("pago"); // voltou do Stripe com o pagamento feito
+  let processing = params.has("andamento"); // o Stripe avisou que o pagamento começou e ainda não terminou
   const priceChanged = params.has("conferir");
   const POLL = 2500, POLL_FOR = 60000;
 
@@ -29,6 +30,7 @@
     switch (o.status) {
       case "pendente":
         if (confirming) return ["clock", "Confirmando o pagamento…", "Costuma levar poucos segundos.", []];
+        if (processing) return ["clock", "Pagamento em andamento", "Por enquanto, não dá para pagar de novo nem cancelar. Esta página muda sozinha quando a confirmação chegar.", ["shop"]];
         if (new Date(o.expires_at) < new Date()) return ["clock", "O prazo para pagar terminou", "Nada foi cobrado, e os livros já vão voltar para a estante. Sua sacola continua guardada.", ["shop"]];
         return ["clock", "Falta o pagamento", `${priceChanged ? "Os preços mudaram enquanto você escolhia: confira o novo total. " : ""}Seus livros estão reservados até as ${time(o.expires_at)}.`, ["pay", "shop", "cancel"]];
       case "pago": return ["check", "Pagamento confirmado", pickup ? "Obrigado! A livraria já vai separar os seus livros." : "Obrigado! A livraria já vai preparar a sua entrega.", ["shop", "panel"]];
@@ -88,11 +90,11 @@
     const actions = $("#actions");
     actions.inert = true;
     try {
-      if (action === "resume") {
-        const url = await Checkout.resume();
+      if (action === "resume" || action === "cancel") {
+        const { url, status } = await Checkout[action]();
         if (url) { location.href = url; return; }
+        processing = status === "pendente";
       }
-      if (action === "cancel") await Checkout.cancel();
       await load();
     } catch (err) {
       console.warn(`Pagamento indisponível (${err.message}).`);

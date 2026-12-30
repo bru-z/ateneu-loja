@@ -52,16 +52,17 @@
   const state = { q: "", genre: "", origin: "", era: "", collection: "", author: "", sort: "rel", limit: 20 };
   // o que está salvo pode ser antigo ou estar danificado: só entra o que faz sentido
   const savedList = k => { const v = store.get(k, []); return Array.isArray(v) ? v : []; };
-  let cart = savedList("ateneu-cart").map(i => ({ id: i?.id, ed: i?.ed, qty: i?.qty }))
-    .filter(i => i.id && EDITIONS.some(e => e.k === i.ed) && Number.isInteger(i.qty) && i.qty > 0);
-  let wish = new Set(savedList("ateneu-wish").filter(Boolean));
+  let cart, wish = new Set(savedList("ateneu-wish").filter(Boolean));
   // livro ou edição que saiu de linha é descartado; se foi o banco que falhou, fica guardado para a próxima visita
-  const waiting = {
-    cart: online ? [] : cart.filter(i => !editionOf(i)),
-    wish: online ? [] : [...wish].filter(id => !byId(id))
-  };
-  cart = cart.filter(editionOf);
+  const waiting = { cart: [], wish: online ? [] : [...wish].filter(id => !byId(id)) };
   wish = new Set([...wish].filter(byId));
+  function readCart() {
+    const all = savedList("ateneu-cart").map(i => ({ id: i?.id, ed: i?.ed, qty: i?.qty }))
+      .filter(i => i.id && EDITIONS.some(e => e.k === i.ed) && Number.isInteger(i.qty) && i.qty > 0);
+    cart = all.filter(editionOf);
+    waiting.cart = online ? [] : all.filter(i => !editionOf(i));
+  }
+  readCart();
   const storeCart = () => store.set("ateneu-cart", [...cart, ...waiting.cart]);
   const storeWish = () => store.set("ateneu-wish", [...wish, ...waiting.wish]);
   storeCart(); storeWish();
@@ -646,6 +647,7 @@
   let step = "cart"; // etapas da sacola: "cart" → "order" (entrega ou retirada) → pagamento online ou "sent" (WhatsApp aberto)
   let notice = ""; // aviso no alto da sacola
   let payDown = !online; // sem pagamento online, o pedido segue pelo WhatsApp
+  const busyWithWhats = () => step === "sent" || (step === "order" && payDown); // a pessoa pode estar escrevendo a observação
   const order = { way: "entrega", note: "" };
   const WAYS = [
     { k: "entrega", n: "Entrega", d: "endereço combinado na conversa" },
@@ -802,6 +804,9 @@
     btn.setAttribute("aria-disabled", "true");
     btn.textContent = "Reservando os livros…";
     try {
+      // a sacola guarda o que a pessoa está vendo, já limitado pelo estoque: é isso que sai dela depois do pagamento
+      buying().forEach(i => { i.qty = qtyOf(i); });
+      storeCart();
       const res = await Checkout.start(buying().map(i => ({ book: i.id, ed: i.ed, qty: qtyOf(i) })), order.way, $("#payCheck"));
       if (res.missing) {
         mine.clear(); // o pedido anterior, se havia um, foi cancelado
@@ -813,6 +818,8 @@
         notice = res.busy === "store"
           ? "Há muitas compras abertas na loja agora. Sua sacola continua guardada: tente de novo em alguns minutos."
           : "Você chegou ao limite de pedidos desta demonstração. Sua sacola continua guardada: tente de novo mais tarde.";
+      } else if (res.waiting) {
+        notice = `O pagamento do seu pedido anterior ainda está em andamento. Espere a confirmação para fazer outro: sua sacola continua guardada.<br><a class="order__link" href="pedido.html?andamento">Acompanhar o pedido</a>`;
       } else {
         // preço mudado com o site aberto: a página do pedido mostra o novo total antes do pagamento
         location.href = res.paid ? "pedido.html" : res.total === shownTotal ? res.url : "pedido.html?conferir";
@@ -826,8 +833,17 @@
     tab = "cart"; // a pessoa pode ter ido aos favoritos enquanto esperava
     goToStep(payDown ? "order" : "cart");
   }
+  // a sacola mudou fora desta tela: em outra aba ou na página do pedido, depois do pagamento
+  function rereadCart() {
+    readCart();
+    keepFocus(() => {
+      updateCounts();
+      if (drawer.classList.contains("open") && !busyWithWhats()) renderDrawer();
+    });
+  }
+  addEventListener("storage", e => { if (e.key === "ateneu-cart") rereadCart(); });
   // quem volta com o botão do navegador encontra a sacola como ela está agora
-  addEventListener("pageshow", e => { if (e.persisted && leaving) location.reload(); });
+  addEventListener("pageshow", e => { if (e.persisted) leaving ? location.reload() : rereadCart(); });
 
   const wayPicker = ways => `<div class="order__ways" role="radiogroup" aria-labelledby="stepTitle">
         ${ways.map(w => `<label class="edition"><input type="radio" name="way" value="${w.k}" ${w.k === order.way ? "checked" : ""}/><b>${w.n}</b><small>${w.d}</small></label>`).join("")}
@@ -969,8 +985,7 @@
       });
       if (featuredSection.isConnected) drawFeatured();
       updateCounts();
-      // na etapa do WhatsApp a pessoa pode estar escrevendo a observação
-      if (drawer.classList.contains("open") && step !== "sent" && !(step === "order" && payDown)) renderDrawer();
+      if (drawer.classList.contains("open") && !busyWithWhats()) renderDrawer();
     });
   }
   if (online) (window.requestIdleCallback || setTimeout)(() => Live.watchEditions(updateEditions));

@@ -20,6 +20,8 @@
 4. O aviso assinado do Stripe confirma o pedido. A volta do comprador para o site não confirma nada.
 5. Sem pagamento, os livros voltam ao estoque uma única vez: por cancelamento, por aviso do Stripe ou pela rotina dos vencidos.
 
+O link de pagamento só é entregue depois de o banco confirmar que o pedido continua em aberto, e um pedido com pagamento aberto só é cancelado depois de o Stripe encerrar esse pagamento. Assim, dois cliques, duas abas ou uma queda da internet não deixam um link valendo para um pedido cancelado. Se um Pix está em andamento, o pedido espera: não dá para pagar de novo, cancelar nem começar outro.
+
 O valor pago é comparado com o do pedido. Se for diferente, ou se o pagamento chegar depois do cancelamento, o pedido fica marcado como `revisar`.
 
 A loja não pede nome, endereço nem e-mail. Cada pedido é aberto por um código secreto, guardado só no navegador de quem comprou; o banco guarda apenas o hash dele.
@@ -51,7 +53,7 @@ Qualquer pessoa pode comprar e mexer no painel. Estes são os limites, todos con
 | Mudanças no painel | 15 por minuto e 60 por hora para cada visitante; 400 por hora somando todos |
 
 - **Entrada:** na primeira compra, ou ao abrir o painel, o visitante recebe uma entrada anônima do Supabase (`site/js/visita.js`). Antes dela, o Turnstile, da Cloudflare, confere se é uma pessoa. Quem só olha a loja não passa por isso.
-- **Volta ao início:** a cada hora cheia, `private.reset_demo` devolve preços e estoque aos valores de `private.start_editions` e recria os pedidos de exemplo. Ficam os pedidos à espera de pagamento e os dos últimos 30 minutos, com os livros deles fora do estoque.
+- **Volta ao início:** a cada hora cheia, `private.reset_demo` devolve preços e estoque aos valores de `private.start_editions` e recria os pedidos de exemplo. Ficam os pedidos à espera de pagamento e os dos últimos 30 minutos, com os livros deles fora do estoque. Se eles somarem mais do que o estoque de partida (o painel pode ter aumentado), a diferença fica anotada em `start_editions.owed` e é descontada quando as reservas voltarem.
 - **Limpeza:** entradas anônimas com mais de um dia são apagadas na mesma rotina.
 
 Para voltar ao início na hora: `select private.reset_demo();` no SQL Editor.

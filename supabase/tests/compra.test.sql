@@ -2,7 +2,7 @@
 -- Tudo aqui roda em uma transação desfeita no fim: os dados não mudam.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(43);
+select plan(57);
 
 delete from public.stock_moves; delete from public.orders;
 update public.editions set stock = 5, price_cents = 5000 where book_id = 'o-idiota' and kind = 'brochura';
@@ -61,6 +61,21 @@ select is(public.settle_order(pg_temp.id(2), 'pago', 9000, 'evt_teste_4', 't'), 
 select is(pg_temp.stock('capa-dura'), 1, 'sem mexer no estoque');
 select is(public.settle_order(pg_temp.id(5), 'pago', 1, 'evt_teste_5', 't'), 'revisar', 'valor diferente vai para revisão');
 select is(public.settle_order(gen_random_uuid(), 'pago', 1, 'evt_teste_6', 't'), 'desconhecido', 'pagamento de outro lugar é ignorado');
+
+/* ---------------- Link de pagamento ---------------- */
+select lives_ok(format('select public.create_order(%L, %L, %L, gen_random_uuid())', pg_temp.code(n), jsonb_build_array(pg_temp.item('colecionador', 1)), 'retirada'), 'pedido ' || n) from generate_series(21, 22) n;
+select is(public.set_order_session(pg_temp.id(21), 'cs_a'), 'pendente', 'pagamento guardado: o link pode ser entregue');
+select is(public.set_order_session(pg_temp.id(21), 'cs_a'), 'pendente', 'a chamada repetida recebe a mesma resposta');
+select throws_ok(format('select public.set_order_session(%L, %L)', pg_temp.id(21), 'cs_b'), '55000', null, 'um segundo pagamento para o mesmo pedido é recusado');
+select is(public.cancel_unopened_order(pg_temp.id(21)), '{"status": "pendente", "session": "cs_a"}', 'com pagamento aberto, o banco não cancela sozinho: devolve o que precisa ser encerrado');
+select is(pg_temp.stock('colecionador'), 0, 'e a reserva continua');
+select is(public.settle_order(pg_temp.id(21), 'pago', 5000, 'evt_teste_21', 't'), 'pago', 'o pagamento confirma o pedido');
+select is(public.cancel_unopened_order(pg_temp.id(21)) ->> 'status', 'pago', 'que já não pode ser cancelado');
+select is(public.cancel_unopened_order(pg_temp.id(22)), '{"status": "cancelado", "session": null}', 'sem pagamento aberto, cancela na hora');
+select is(pg_temp.stock('colecionador'), 1, 'e devolve os livros');
+select is(public.set_order_session(pg_temp.id(22), 'cs_c'), 'cancelado', 'o pagamento que abriu tarde não vale: o pedido já foi cancelado');
+select is((select stripe_session from public.orders where id = pg_temp.id(22)), null, 'nem fica guardado');
+select is(public.set_order_session(gen_random_uuid(), 'cs_d'), null, 'pedido que não existe mais também não');
 
 /* ---------------- Pedidos vencidos ---------------- */
 select lives_ok(format('select public.create_order(%L, %L, %L, gen_random_uuid())', pg_temp.code(6), jsonb_build_array(pg_temp.item('brochura', 1)), 'retirada'), 'mais um pedido');

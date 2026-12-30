@@ -54,11 +54,18 @@ export const outcomeOf = (s: Stripe.Checkout.Session) =>
 
 // Encerra o pagamento no Stripe e, só depois, o pedido. Se já estava pago, confirma em vez de cancelar.
 // final: passou tanto tempo que nem um Pix em andamento pode mais ser pago.
+// Devolve a situação do pedido. 'pendente': o pagamento está em andamento (um Pix, por exemplo) e ainda pode ser confirmado.
 export async function closeOrder(id: string, session: string | null, final = false): Promise<string> {
-  // sem sessão, ninguém recebeu o endereço de pagamento
-  if (!session) return await rpc("settle_order", { p_order: id, p_outcome: "cancelado" });
-  const s = await stripe.checkout.sessions.expire(session)
-    .catch(() => stripe.checkout.sessions.retrieve(session)); // o Stripe recusa encerrar o que já foi pago ou encerrado
+  if (!session) {
+    // sem pagamento aberto, o banco cancela na hora. Se ele abriu neste instante, é preciso encerrar antes no Stripe
+    const order = await rpc("cancel_unopened_order", { p_order: id });
+    if (order.status !== "pendente") return order.status;
+    session = order.session as string;
+  }
+  const s = await stripe.checkout.sessions.expire(session).catch((e) => {
+    if (e.type !== "StripeInvalidRequestError") throw e; // sem resposta do Stripe, o link pode estar valendo: fica para a próxima tentativa
+    return stripe.checkout.sessions.retrieve(session); // o Stripe recusa encerrar o que já foi pago, encerrado ou está em andamento
+  });
   const outcome = outcomeOf(s) ?? (final && s.status === "complete" ? "cancelado" : null);
   return outcome ? await rpc("settle_order", { p_order: id, p_outcome: outcome, p_total: s.amount_total }) : "pendente";
 }

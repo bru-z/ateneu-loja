@@ -1,7 +1,7 @@
 -- Limites da demonstração e a volta ao início. Uso: npx supabase test db
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(46);
+select plan(68);
 
 create function pg_temp.enter(p_n int) returns text language sql as $$
   select set_config('request.jwt.claims', format('{"sub":"00000000-0000-0000-0000-%s","is_anonymous":true}', lpad(p_n::text, 12, '0')), true) $$;
@@ -101,6 +101,56 @@ select is(pg_temp.stock('brochura'), 5, 'nem o estoque muda');
 select is(public.settle_order(pg_temp.id(201), 'cancelado'), 'cancelado', 'o pedido que ficou aberto ainda pode ser cancelado');
 select is(pg_temp.stock('brochura'), 8, 'e devolve só o que era dele');
 select is(public.settle_order(pg_temp.id(203), 'cancelado', 5000, 'evt_teste_tarde', 't'), 'desconhecido', 'um aviso sobre o pedido apagado é ignorado');
+
+/* ---------------- Reserva maior que o estoque de partida ---------------- */
+-- o painel aumenta o estoque, três pessoas reservam 3 + 3 + 2, e a loja volta ao início com 5
+create function pg_temp.owed() returns integer language sql as $$ select owed from private.start_editions where book_id = 'o-idiota' and kind = 'brochura' $$;
+create function pg_temp.scene(n int) returns void language plpgsql as $$ begin
+  delete from public.stock_moves; delete from public.orders; delete from private.panel_changes;
+  update private.start_editions set stock = 5, owed = 0 where book_id = 'o-idiota' and kind = 'brochura';
+  update public.editions set stock = 9 where book_id = 'o-idiota' and kind = 'brochura';
+  perform pg_temp.buy(n + 1, n + 1, 3); perform pg_temp.buy(n + 2, n + 2, 3); perform pg_temp.buy(n + 3, n + 3, 2);
+  perform private.reset_demo();
+end $$;
+create function pg_temp.drop_all(variadic p_ns int[]) returns integer[] language plpgsql as $$
+declare n int; seen int[] := '{}'; begin
+  foreach n in array p_ns loop perform public.settle_order(pg_temp.id(n), 'cancelado'); seen := seen || pg_temp.stock('brochura'); end loop;
+  return seen;
+end $$;
+
+select pg_temp.scene(300);
+select is(pg_temp.stock('brochura'), 0, 'oito reservados, cinco de partida: nada à venda');
+select is(pg_temp.owed(), 3, 'e três ficam anotados');
+select is(pg_temp.drop_all(301, 302, 303), array[0, 3, 5], 'cancelar um por um termina no estoque de partida');
+select is(pg_temp.owed(), 0, 'sem nada anotado');
+select is((select count(*) from public.stock_moves where order_id = pg_temp.id(301) and reason = 'devolucao'), 0::bigint, 'quem não devolveu nada não aparece no histórico');
+select is((select stock_before || '→' || stock_after from public.stock_moves where order_id = pg_temp.id(302) and reason = 'devolucao'), '0→3', 'quem devolveu, aparece com o que voltou');
+select lives_ok('select private.reset_demo()', 'outra volta logo depois,');
+select is(pg_temp.stock('brochura'), 5, 'com os pedidos cancelados ainda guardados, não muda o estoque');
+
+select pg_temp.scene(310);
+select is(pg_temp.drop_all(313, 312, 311), array[0, 2, 5], 'em outra ordem, o final é o mesmo: o segundo devolve só uma parte');
+
+select pg_temp.scene(320);
+select is(pg_temp.drop_all(323), array[0], 'um cancelado,');
+select lives_ok('select private.reset_demo()', 'e a loja volta ao início de novo no meio');
+select is(array[pg_temp.stock('brochura'), pg_temp.owed()], array[0, 1], 'seis reservados: falta anotar só um');
+select is(pg_temp.drop_all(321, 322), array[2, 5], 'e o final continua certo');
+
+select pg_temp.scene(330);
+select pg_temp.enter(7);
+select is(public.panel_edit_edition('o-idiota', 'brochura', 4) ->> 'stock', '4', 'o que o painel soma depois da volta fica à venda');
+select ok(pg_temp.buy(334, 334, 2) ? 'id', 'e pode ser comprado');
+select is(pg_temp.drop_all(331, 334, 332, 333), array[2, 4, 7, 9], 'no fim, os cinco de partida mais os quatro do painel');
+
+select pg_temp.scene(340);
+select is(public.settle_order(pg_temp.id(341), 'pago', 15000), 'pago', 'um dos três é pago');
+select is(pg_temp.drop_all(342, 343), array[0, 2], 'os outros devolvem só o que cabe: 5 de partida menos os 3 vendidos');
+select is(public.settle_order(pg_temp.id(342), 'cancelado'), 'cancelado', 'cancelar de novo');
+select is(pg_temp.stock('brochura'), 2, 'não devolve outra vez');
+update public.orders set created_at = now() - interval '31 minutes' where id = pg_temp.id(341);
+select lives_ok('select private.reset_demo()', 'quando o pedido pago sai da demonstração,');
+select is(array[pg_temp.stock('brochura'), pg_temp.owed()], array[5, 0], 'a loja volta inteira ao início');
 
 /* ---------------- Quem pode chamar ---------------- */
 select is_empty($$ select p.proname, r from pg_proc p, unnest(array['anon', 'authenticated', 'service_role']) r where p.pronamespace = 'private'::regnamespace and has_function_privilege(r, p.oid, 'EXECUTE') $$, 'ninguém de fora chama as peças internas');

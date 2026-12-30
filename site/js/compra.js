@@ -46,13 +46,16 @@ const Checkout = (() => {
   // { missing: [{ book, ed, left }] }: faltou estoque, e nada foi reservado
   // { busy: "visitor" ou "store" }: limite de pedidos desta pessoa ou da loja, e nada foi reservado
   // { paid: true }: o pedido anterior, que parecia em aberto, já estava pago
+  // { waiting: true }: o pagamento do pedido anterior está em andamento (um Pix, por exemplo), e nada foi reservado
   // box: onde a conferência contra robôs aparece, se precisar de um clique
   async function start(items, delivery, box) {
     let o = saved();
     if (!o?.open) o = null;
     if (o && JSON.stringify([o.items, o.delivery]) !== JSON.stringify([items, delivery])) {
       // a sacola mudou: o pedido anterior devolve os livros antes de o novo ser feito
-      if (isPaid((await ask("cancel", o)).status)) return { paid: true };
+      const { status } = await ask("cancel", o);
+      if (isPaid(status)) return { paid: true };
+      if (status === "pendente") return { waiting: true }; // ainda pode ser pago: o código dele continua guardado
       o = null;
     }
     for (let attempt = 1; ; attempt++) {
@@ -62,13 +65,15 @@ const Checkout = (() => {
       if (res.url) return res;
       if (res.missing || res.busy) { save(null); return res; }
       if (isPaid(res.closed)) return { paid: true };
+      if (res.closed === "pendente") return { waiting: true };
       if (attempt === 2) throw new Error("pedido encerrado");
       o = null; // o pedido anterior venceu ou foi cancelado: faz um novo
     }
   }
 
-  // Endereço para continuar o pagamento, se ainda der tempo
-  const resume = async () => (await ask("resume", saved())).url;
+  // Endereço para continuar o pagamento, se ainda der tempo: { url }. Sem ele, { status } diz como o pedido está.
+  // Os dois podem responder "pendente": o pagamento está em andamento, e não dá para pagar de novo nem cancelar.
+  const resume = () => ask("resume", saved());
   const cancel = () => ask("cancel", saved());
 
   // Situação do pedido no banco. null: este navegador não tem pedido.
@@ -76,15 +81,22 @@ const Checkout = (() => {
     const o = saved();
     if (!o) return null;
     const order = await post("rest/v1/rpc/get_order", { p_code: o.code }, { apikey: db.chave }, timeout);
-    if (order && o.open && order.status !== "pendente") {
-      save({ ...o, open: false });
-      if (isPaid(order.status)) removeFromCart(o.items);
-    }
+    if (order && o.open && order.status !== "pendente") await alone(() => {
+      const now = saved(); // enquanto a resposta vinha, outra aba pode ter tratado este pedido ou feito outro
+      if (now?.code !== o.code || !now.open) return;
+      save({ ...now, open: false });
+      if (isPaid(order.status)) removeFromCart(now.items);
+    });
     return order;
   }
+  // uma aba por vez: todas recebem a notícia do pagamento, e só a primeira mexe na sacola
+  const alone = task => navigator.locks ? navigator.locks.request(KEY, task) : task();
+  // sai o que foi comprado; o que a pessoa acrescentou depois continua na sacola
   function removeFromCart(items) {
     const cart = store.get("ateneu-cart", []);
-    if (Array.isArray(cart)) store.set("ateneu-cart", cart.filter(i => !items.some(b => b.book === i?.id && b.ed === i?.ed)));
+    if (!Array.isArray(cart)) return;
+    const bought = i => items.find(b => b.book === i?.id && b.ed === i?.ed)?.qty ?? 0;
+    store.set("ateneu-cart", cart.map(i => bought(i) ? { ...i, qty: i.qty - bought(i) } : i).filter(i => !(i?.qty <= 0)));
   }
 
   // O que está reservado para esta pessoa em um pedido ainda não pago

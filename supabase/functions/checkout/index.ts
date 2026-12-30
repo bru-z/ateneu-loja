@@ -44,27 +44,37 @@ async function create(code: string, items: unknown, delivery: unknown, visitor: 
   const order = await rpc("create_order", { p_code: code, p_items: items, p_delivery: delivery, p_visitor: visitor });
   if (order.missing) return { missing: order.missing };
   if (order.busy) return { busy: order.busy };
-  // vencido, mas a rotina ainda não passou: encerra agora, para os livros voltarem ao estoque
+  if (order.status !== "pendente") return { closed: order.status };
   const overdue = Date.parse(order.expires_at) < Date.now();
-  const status = overdue && order.status === "pendente" ? await closeOrder(order.id, order.session) : order.status;
-  if (overdue || status !== "pendente") return { closed: status };
+  if (order.session && !overdue) {
+    // o pagamento já foi aberto (clique repetido, volta do Stripe): continua o mesmo
+    const { url } = await stripe.checkout.sessions.retrieve(order.session);
+    if (url) return { url, total: order.total_cents };
+  }
+  // já foi pago ou venceu, mas o aviso ou a rotina ainda não passou: resolve agora
+  if (order.session || overdue) return { closed: await closeOrder(order.id, order.session) };
+
   let session;
   try {
     session = await openPayment(order);
   } catch (e) {
-    // o endereço de pagamento não chega a ninguém: o estoque pode voltar na hora
-    await rpc("settle_order", { p_order: order.id, p_outcome: "cancelado" });
+    // o link não saiu daqui: os livros voltam na hora, a não ser que outra chamada deste pedido já tenha entregado o dela
+    await rpc("cancel_unopened_order", { p_order: order.id });
     throw e;
   }
-  await rpc("set_order_session", { p_order: order.id, p_session: session.id });
-  return { url: session.url, total: order.total_cents };
+  // o link só é entregue se o pedido continua em aberto: ele pode ter sido cancelado enquanto o pagamento abria
+  const status = await rpc("set_order_session", { p_order: order.id, p_session: session.id });
+  if (status === "pendente") return { url: session.url, total: order.total_cents };
+  await stripe.checkout.sessions.expire(session.id).catch(() => {}); // sem o link, ninguém paga: se falhar, vence sozinho
+  return { closed: status };
 }
 
 async function resume(code: string): Answer {
   const [order] = await rpc("get_order_session", { p_code: code });
-  if (order?.status !== "pendente" || !order.session) return { url: null };
-  const session = await stripe.checkout.sessions.retrieve(order.session);
-  return { url: session.url }; // null: já foi pago ou venceu
+  if (order?.status !== "pendente" || !order.session) return { url: null, status: order?.status ?? null };
+  const { url } = await stripe.checkout.sessions.retrieve(order.session);
+  // sem endereço, já foi pago, venceu ou está em andamento
+  return url ? { url } : { url, status: await closeOrder(order.id, order.session) };
 }
 
 async function cancel(code: string): Answer {
