@@ -1,5 +1,5 @@
 /* =========================================================
-   DADOS DA LOJA — o WhatsApp e a planilha dos livros
+   DADOS DA LOJA — o WhatsApp e o banco de dados
    ========================================================= */
 const LOJA = {
   nome: "Ateneu & Cia.",
@@ -8,7 +8,11 @@ const LOJA = {
   // Vazio: o WhatsApp abre com o pedido escrito e pede para escolher o contato.
   whatsapp: "",
 
-  // Planilha com os livros e os preços: o endereço de "Publicar na web", entre as aspas.
-  // Vazio: o site usa a lista guardada em js/data.js. Passo a passo em planilha/LEIA-ME.md.
-  planilha: ""
+  // Projeto no Supabase. A chave é a pública (sb_publishable_), feita para ficar à vista no site:
+  // quem decide o que ela pode ler são as permissões em supabase/migrations.
+  // A chave secreta (sb_secret_) nunca entra aqui nem em nenhum arquivo do projeto.
+  banco: {
+    endereco: "https://oulvkqtveiovteinnueo.supabase.co",
+    chave: "sb_publishable_n8D-Ng6VT2ANZi6sArkoWg_cWm9IAr4"
+  }
 };

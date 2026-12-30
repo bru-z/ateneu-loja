@@ -433,6 +433,13 @@ const BEST = new Set([
   "Cyrano de Bergerac","As Aventuras de Sherlock Holmes","Os Sertões","A Montanha Mágica"
 ]);
 
+/* Edições. No banco, cada uma tem o próprio preço; nesta lista, `add` é quanto custa a mais que a brochura */
+const EDITIONS = [
+  { k: "brochura",     n: "Brochura",     d: "papel pólen",   add: 0 },
+  { k: "capa-dura",    n: "Capa dura",    d: "",              add: 30 },
+  { k: "colecionador", n: "Colecionador", d: "couro e ouro",  add: 80 }
+];
+
 const ERAS = [
   { k: "antiguidade",  n: "Antiguidade",              d: "c. 2100 a.C. – 476",  min: -9999, max: 475,  txt: "Das tábuas de argila de Uruk aos hexâmetros de Virgílio: nascem o épico, o mito e a tragédia." },
   { k: "medieval",     n: "Idade Média",              d: "476 – 1453",          min: 476,   max: 1452, txt: "Trovadores, canções de gesta e cavaleiros em busca do Graal; Dante desce aos infernos." },

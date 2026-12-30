@@ -13,7 +13,7 @@
   });
   const store = storage("localStorage"), tabStore = storage("sessionStorage"); // o segundo vale só para esta aba
   const { norm } = Catalog;
-  const brl = n => n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+  const brl = cents => (cents / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const finePointer = matchMedia("(pointer: fine)").matches;
@@ -23,17 +23,12 @@
   const opens = b => `role="button" tabindex="0" aria-label="Abrir a ficha de ${esc(b.t)}"`;
   const shuffle = a => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 
-  const EDITIONS = [
-    { k: "brochura", n: "Brochura", add: 0, d: "papel pólen" },
-    { k: "capa-dura", n: "Capa dura", add: 30, d: "+ R$ 30" },
-    { k: "colecionador", n: "Colecionador", add: 80, d: "couro e ouro · + R$ 80" }
-  ];
-
   /* ---------------- Livros ---------------- */
-  // da planilha ou, sem ela, de js/data.js; enquanto isso, a tela de abertura continua
-  const { books: BOOKS, failed: sheetFailed } = await Catalog.load();
+  // do banco ou, sem ele, de js/data.js; enquanto isso, a tela de abertura continua
+  const { books: BOOKS, freeShipping: FREE_SHIPPING, online } = await Catalog.load();
   const shelf = new Map(BOOKS.map(b => [b.id, b]));
   const byId = id => shelf.get(id);
+  const editionOf = i => byId(i.id)?.eds.find(e => e.k === i.ed); // i: item da sacola
   const works = n => `${n} ${n === 1 ? "obra" : "obras"}`;
   const SOLD_OUT = `<span class="sold-out">Esgotado</span>`;
 
@@ -63,16 +58,15 @@
   const state = { q: "", genre: "", origin: "", era: "", collection: "", author: "", sort: "rel", limit: 20 };
   // o que está salvo pode ser antigo ou estar danificado: só entra o que faz sentido
   const savedList = k => { const v = store.get(k, []); return Array.isArray(v) ? v : []; };
-  const savedCode = id => typeof id === "number" ? LOCAL_BOOKS[id]?.id : id; // antes dos códigos, era a posição na lista
-  let cart = savedList("ateneu-cart").map(i => ({ id: savedCode(i?.id), ed: i?.ed, qty: i?.qty }))
+  let cart = savedList("ateneu-cart").map(i => ({ id: i?.id, ed: i?.ed, qty: i?.qty }))
     .filter(i => i.id && EDITIONS.some(e => e.k === i.ed) && Number.isInteger(i.qty) && i.qty > 0);
-  let wish = new Set(savedList("ateneu-wish").map(savedCode).filter(Boolean));
-  // livro que saiu da lista é descartado; se foi a planilha que falhou, fica guardado para a próxima visita
+  let wish = new Set(savedList("ateneu-wish").filter(Boolean));
+  // livro ou edição que saiu de linha é descartado; se foi o banco que falhou, fica guardado para a próxima visita
   const waiting = {
-    cart: sheetFailed ? cart.filter(i => !byId(i.id)) : [],
-    wish: sheetFailed ? [...wish].filter(id => !byId(id)) : []
+    cart: online ? [] : cart.filter(i => !editionOf(i)),
+    wish: online ? [] : [...wish].filter(id => !byId(id))
   };
-  cart = cart.filter(i => byId(i.id));
+  cart = cart.filter(editionOf);
   wish = new Set([...wish].filter(byId));
   const storeCart = () => store.set("ateneu-cart", [...cart, ...waiting.cart]);
   const storeWish = () => store.set("ateneu-wish", [...wish, ...waiting.wish]);
@@ -296,7 +290,7 @@
     $("#featuredTitle").textContent = b.t;
     $("#featuredAuthor").textContent = `${b.a} · ${yearLabel(b.y)}`;
     $("#featuredPrice").textContent = brl(b.price);
-    if (b.stock) $("#featuredAdd").addEventListener("click", e => addToCart(b.id, "brochura", e.currentTarget));
+    if (b.stock) $("#featuredAdd").addEventListener("click", e => addToCart(b.id, b.main.k, e.currentTarget));
     else $("#featuredAdd").outerHTML = SOLD_OUT;
     $("#featuredMore").addEventListener("click", () => openBook(b.id));
     dragBook();
@@ -367,6 +361,8 @@
     return list.sort(s);
   }
 
+  // sem brochura em estoque, o preço e o botão são os da próxima edição: o cartão precisa dizer qual
+  const mainLabel = b => b.stock && b.main.k !== EDITIONS[0].k ? `<small>${b.main.n}</small>` : "";
   function cardHTML(b, k) {
     const badge = b.best ? "Mais vendido" : b.y < 1500 ? "Medieval" : b.p >= 900 ? "Edição integral" : "";
     return `<article class="bcard" data-id="${b.id}" style="--k:${k}" tabindex="0" aria-label="${esc(b.t)}, de ${esc(b.a)}${b.stock ? "" : ", esgotado"}">
@@ -380,7 +376,7 @@
         <h3 class="bcard__title">${esc(b.t)}</h3>
         <p class="bcard__author">${esc(b.a)}</p>
         <div class="bcard__foot">
-          <span class="price">${brl(b.price)}</span>
+          <span class="price">${brl(b.price)}${mainLabel(b)}</span>
           ${b.stock ? `<button class="add-mini" data-add="${b.id}">${icon("plus")} Sacola</button>` : SOLD_OUT}
         </div>
       </div>
@@ -425,7 +421,7 @@
     const w = e.target.closest("[data-wish]");
     if (w) { e.stopPropagation(); toggleWish(w.dataset.wish); return; }
     const a = e.target.closest("[data-add]");
-    if (a) { e.stopPropagation(); addToCart(a.dataset.add, "brochura", a); return; }
+    if (a) { e.stopPropagation(); addToCart(a.dataset.add, byId(a.dataset.add).main.k, a); return; }
     const card = e.target.closest(".bcard");
     if (card) openBook(card.dataset.id);
   });
@@ -588,6 +584,9 @@
 
   /* ---------------- Modal do livro ---------------- */
   const modal = $("#modal");
+  // sem o banco, a quantidade é desconhecida (null) e nada é mostrado
+  const stockLabel = ({ stock: n }) => n === null ? "" :
+    `<small class="edition__stock ${n && n <= 3 ? "is-low" : ""}">${n === 0 ? "Esgotado" : n === 1 ? "Última unidade" : n <= 3 ? `Restam ${n}` : `${n} em estoque`}</small>`;
   function openBook(id) {
     const b = byId(id);
     if (!b) return;
@@ -611,7 +610,7 @@
         </dl>
         <p class="mb__syn">${esc(b.s)}</p>
         ${b.stock ? `<div class="editions" role="radiogroup" aria-label="Edição">
-          ${EDITIONS.map((ed, i) => `<label class="edition"><input type="radio" name="ed" value="${ed.k}" ${i === 0 ? "checked" : ""}/><b>${ed.n}</b><small>${ed.d}</small></label>`).join("")}
+          ${b.eds.map(e => `<label class="edition"><input type="radio" name="ed" value="${e.k}" ${e === b.main ? "checked" : ""} ${e.stock === 0 ? "disabled" : ""}/><b>${e.n}</b><small>${e.d ? `${e.d} · ` : ""}${brl(e.price)}</small>${stockLabel(e)}</label>`).join("")}
         </div>` : ""}
         <div class="mb__buy">
           <span class="price price--big" id="mPrice">${brl(b.price)}</span>
@@ -624,8 +623,7 @@
         <div class="sim-grid">${similar.map(s => `<div class="sim" ${opens(s)} data-open="${s.id}">${cover(s)}<p>${esc(s.t)}<br><small>${esc(s.a)}</small></p></div>`).join("")}</div>
       </div>
     </div>`;
-    const edPrice = () => b.price + EDITIONS.find(e => e.k === $("input[name=ed]:checked", modal).value).add;
-    $$("input[name=ed]", modal).forEach(r => r.addEventListener("change", () => { $("#mPrice").textContent = brl(edPrice()); }));
+    $$("input[name=ed]", modal).forEach(r => r.addEventListener("change", () => { $("#mPrice").textContent = brl(editionOf({ id: b.id, ed: r.value }).price); }));
     if (b.stock) $("#mAdd").addEventListener("click", e => addToCart(b.id, $("input[name=ed]:checked", modal).value, e.currentTarget));
     $("#mWish").addEventListener("click", e => { toggleWish(b.id); e.currentTarget.classList.toggle("on", wish.has(b.id)); });
     $$("[data-open]", modal).forEach(s => s.addEventListener("click", () => { $(".modal__panel").scrollTop = 0; openBook(s.dataset.open); }));
@@ -649,12 +647,14 @@
     { k: "entrega", n: "Entrega", d: "endereço combinado na conversa" },
     { k: "retirada", n: "Retirada", d: "na livraria" }
   ];
-  const FREE_SHIPPING = 200;
-  // o livro que esgotou depois de guardado continua à vista na sacola, mas fora da conta e do pedido
-  const buying = () => cart.filter(i => byId(i.id).stock);
-  const cartQty = () => buying().reduce((s, i) => s + i.qty, 0);
-  const itemPrice = i => byId(i.id).price + EDITIONS.find(e => e.k === i.ed).add;
-  const subtotal = () => buying().reduce((s, i) => s + itemPrice(i) * i.qty, 0);
+  // o estoque pode ter baixado depois que o livro foi guardado: vale o que ainda há,
+  // e a edição que esgotou continua à vista na sacola, mas fora da conta e do pedido
+  const left = i => editionOf(i).stock ?? Infinity;
+  const qtyOf = i => Math.min(i.qty, left(i));
+  const buying = () => cart.filter(qtyOf);
+  const cartQty = () => buying().reduce((s, i) => s + qtyOf(i), 0);
+  const itemPrice = i => editionOf(i).price;
+  const subtotal = () => buying().reduce((s, i) => s + itemPrice(i) * qtyOf(i), 0);
 
   function saveCart() { step = "cart"; storeCart(); updateCounts(); if (drawer.classList.contains("open")) renderDrawer(); }
   function saveWish() { storeWish(); updateCounts(); if (drawer.classList.contains("open")) renderDrawer(); }
@@ -665,18 +665,22 @@
     $("#tabCartN").textContent = c; $("#tabWishN").textContent = w;
   }
 
-  function addToCart(id, ed = "brochura", fromEl) {
-    if (!byId(id)?.stock) return;
-    const ex = cart.find(i => i.id === id && i.ed === ed);
-    ex ? ex.qty++ : cart.push({ id, ed, qty: 1 });
+  function addToCart(id, ed, fromEl) {
+    const item = cart.find(i => i.id === id && i.ed === ed) || { id, ed, qty: 0 };
+    if (qtyOf(item) >= left(item)) {
+      const n = left(item);
+      if (n) toast(n === 1 ? "A última unidade já está na sua sacola" : `As ${n} unidades em estoque já estão na sua sacola`, "bag");
+      return;
+    }
+    item.qty = qtyOf(item) + 1;
+    if (!cart.includes(item)) cart.push(item);
     saveCart();
     fly(fromEl, byId(id), $("#cartBtn"));
     if (fromEl && fromEl.classList.contains("add-mini")) {
       fromEl.classList.add("done"); fromEl.innerHTML = `${icon("bag")} Na sacola`;
       setTimeout(() => { fromEl.classList.remove("done"); fromEl.innerHTML = `${icon("plus")} Sacola`; }, 1600);
     }
-    const edn = EDITIONS.find(e => e.k === ed).n.toLowerCase();
-    toast(`“${byId(id).t}” (${edn}) foi para a sacola`, "bag");
+    toast(`“${byId(id).t}” (${editionOf(item).n.toLowerCase()}) foi para a sacola`, "bag");
   }
   function toggleWish(id) {
     const on = !wish.has(id);
@@ -723,12 +727,12 @@
   function orderText() {
     const money = n => brl(n).replace(/\s/g, " ");
     const items = buying().map((i, idx) => {
-      const b = byId(i.id), unit = itemPrice(i);
+      const b = byId(i.id), unit = itemPrice(i), qty = qtyOf(i);
       return [
         `${idx + 1}. *${b.t}*, de ${b.a}`,
-        `Edição: ${EDITIONS.find(e => e.k === i.ed).n}`,
-        `Quantidade: ${i.qty}`,
-        `Preço: ${money(unit)}${i.qty > 1 ? ` cada (${money(unit * i.qty)} no total)` : ""}`
+        `Edição: ${editionOf(i).n}`,
+        `Quantidade: ${qty}`,
+        `Preço: ${money(unit)}${qty > 1 ? ` cada (${money(unit * qty)} no total)` : ""}`
       ].join("\n");
     });
     const note = order.note.trim();
@@ -772,12 +776,12 @@
       </div>
       <label class="order__note"><span>Observação (opcional)</span><textarea id="orderNote" rows="3" maxlength="300" placeholder="Ex.: é para presente">${esc(order.note)}</textarea></label>
       <h4>Seu pedido</h4>
-      <ul class="order__list">${buying().map(i => `<li><span>${i.qty} × ${esc(byId(i.id).t)} <small>${EDITIONS.find(e => e.k === i.ed).n}</small></span><span class="price">${brl(itemPrice(i) * i.qty)}</span></li>`).join("")}</ul>
+      <ul class="order__list">${buying().map(i => `<li><span>${qtyOf(i)} × ${esc(byId(i.id).t)} <small>${editionOf(i).n}</small></span><span class="price">${brl(itemPrice(i) * qtyOf(i))}</span></li>`).join("")}</ul>
     </div>`;
     foot.innerHTML = `<div class="subtotal"><span>Subtotal</span><span class="price">${brl(subtotal())}</span></div>
       <p class="order__way" id="orderWay" aria-live="polite"></p>
       <a class="btn btn--gold" id="sendOrder" target="_blank" rel="noopener">Abrir no WhatsApp ${icon("arrow")}</a>
-      <p class="order__demo">Demonstração: a loja é fictícia e nada é cobrado.${whatsNumber ? "" : " O WhatsApp vai pedir para você escolher um contato."}</p>`;
+      <p class="order__demo">Demonstração: a loja é fictícia e nada é cobrado.${online ? "" : " A loja confirma o estoque na conversa."}${whatsNumber ? "" : " O WhatsApp vai pedir para você escolher um contato."}</p>`;
     const send = $("#sendOrder");
     const refresh = () => { send.href = orderUrl(); $("#orderWay").textContent = wayText(); };
     refresh();
@@ -812,12 +816,12 @@
         renderSent(body, foot);
       } else {
         body.innerHTML = cart.map((i, idx) => {
-          const b = byId(i.id);
+          const b = byId(i.id), qty = qtyOf(i), full = qty >= left(i);
           return `<div class="ditem">
             <div data-open="${b.id}">${cover(b)}</div>
-            <div><h5><button class="ditem__title" data-open="${b.id}">${esc(b.t)}</button></h5><small>${esc(b.a)} · ${EDITIONS.find(e => e.k === i.ed).n}</small>
-              ${b.stock ? `<div class="qty"><button data-dec="${idx}" aria-label="Diminuir">${icon("minus")}</button><span>${i.qty}</span><button data-inc="${idx}" aria-label="Aumentar">${icon("plus")}</button></div>` : SOLD_OUT}</div>
-            <div class="ditem__side">${b.stock ? `<span class="price">${brl(itemPrice(i) * i.qty)}</span>` : ""}<button class="ditem__rm" data-rm="${idx}" aria-label="Remover">${icon("trash")}</button></div>
+            <div><h5><button class="ditem__title" data-open="${b.id}">${esc(b.t)}</button></h5><small>${esc(b.a)} · ${editionOf(i).n}</small>
+              ${qty ? `<div class="qty"><button data-dec="${idx}" aria-label="Diminuir">${icon("minus")}</button><span>${qty}</span><button data-inc="${idx}" aria-label="Aumentar" ${full ? `aria-disabled="true"` : ""}>${icon("plus")}</button></div>${full ? `<small>Só há ${qty} em estoque</small>` : ""}` : SOLD_OUT}</div>
+            <div class="ditem__side">${qty ? `<span class="price">${brl(itemPrice(i) * qty)}</span>` : ""}<button class="ditem__rm" data-rm="${idx}" aria-label="Remover">${icon("trash")}</button></div>
           </div>`;
         }).join("");
         if (!buying().length) { foot.innerHTML = `<p class="ship">Os livros da sua sacola esgotaram. Quando voltarem, estarão aqui.</p>`; return; }
@@ -832,7 +836,7 @@
       foot.innerHTML = "";
       body.innerHTML = items.length ? items.map(b => `<div class="ditem">
           <div data-open="${b.id}">${cover(b)}</div>
-          <div><h5><button class="ditem__title" data-open="${b.id}">${esc(b.t)}</button></h5><small>${esc(b.a)} · ${yearLabel(b.y)}</small><span class="price">${brl(b.price)}</span></div>
+          <div><h5><button class="ditem__title" data-open="${b.id}">${esc(b.t)}</button></h5><small>${esc(b.a)} · ${yearLabel(b.y)}</small><span class="price">${brl(b.price)}${mainLabel(b)}</span></div>
           <div class="ditem__side">${b.stock ? `<button class="add-mini" data-addw="${b.id}">${icon("plus")} Sacola</button>` : SOLD_OUT}<button class="ditem__rm" data-unwish="${b.id}" aria-label="Remover">${icon("trash")}</button></div>
         </div>`).join("")
         : `<div class="drawer__empty"><svg class="ic ic--xl"><use href="#i-heart"/></svg><p>Nenhum favorito ainda.<br>Toque no coração de uma capa para guardá-la aqui.</p><button class="btn btn--ghost btn--sm" data-go>Explorar o acervo</button></div>`;
@@ -843,11 +847,11 @@
     if (!t) return;
     const key = ["inc", "dec", "rm", "unwish", "addw"].find(k => t.dataset[k] !== undefined);
     const rows = $$(".ditem", drawer), row = rows.indexOf(t.closest(".ditem"));
-    if (t.dataset.inc !== undefined) { cart[+t.dataset.inc].qty++; saveCart(); }
-    else if (t.dataset.dec !== undefined) { const i = cart[+t.dataset.dec]; i.qty--; if (i.qty <= 0) cart.splice(+t.dataset.dec, 1); saveCart(); }
+    if (t.dataset.inc !== undefined) { const i = cart[+t.dataset.inc]; if (qtyOf(i) < left(i)) { i.qty++; saveCart(); } }
+    else if (t.dataset.dec !== undefined) { const i = cart[+t.dataset.dec]; i.qty = qtyOf(i) - 1; if (i.qty <= 0) cart.splice(+t.dataset.dec, 1); saveCart(); }
     else if (t.dataset.rm !== undefined) { cart.splice(+t.dataset.rm, 1); saveCart(); }
     else if (t.dataset.unwish !== undefined) { toggleWish(t.dataset.unwish); }
-    else if (t.dataset.addw !== undefined) { addToCart(t.dataset.addw, "brochura", t); }
+    else if (t.dataset.addw !== undefined) { addToCart(t.dataset.addw, byId(t.dataset.addw).main.k, t); }
     else if (t.dataset.open !== undefined) { openBook(t.dataset.open); }
     else if (t.dataset.step !== undefined) { goToStep(t.dataset.step); }
     else if (t.hasAttribute("data-copy")) { copyOrder(); }
@@ -949,7 +953,7 @@
   /* ---------------- Inicialização ---------------- */
   updateCounts();
   render();
-  // com a planilha, as seções crescem depois que o navegador rolou a página: refaz a posição, ainda com a tela de abertura
+  // os livros chegam depois que o navegador rolou a página, e as seções crescem: refaz a posição, ainda com a tela de abertura
   addEventListener("pagehide", () => tabStore.set("ateneu-scroll", scrollY));
   const restoreScroll = () => {
     const target = document.getElementById(location.hash.slice(1));
@@ -957,6 +961,6 @@
     if (returning) scrollTo({ top: tabStore.get("ateneu-scroll", 0), behavior: "instant" });
     else if (target) target.scrollIntoView({ behavior: "instant" });
   };
-  if (Catalog.hasSheet) document.readyState === "complete" ? restoreScroll() : addEventListener("load", restoreScroll);
+  document.readyState === "complete" ? restoreScroll() : addEventListener("load", restoreScroll);
   onScroll();
 })();

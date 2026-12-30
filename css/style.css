@@ -542,6 +542,7 @@ p { margin: 0; }
 .featured__buy { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; }
 .price { font: 600 1.15rem var(--f-body); color: var(--gold-2); letter-spacing: .02em; }
 :root[data-theme="light"] .price { color: var(--gold-deep); }
+.price small { display: block; font: italic 400 .9rem/1.2 var(--f-body); color: var(--text-2); }
 .price--big { font: 400 2rem var(--f-display); margin-right: 8px; }
 
 /* ---------- Acervo ---------- */
@@ -666,7 +667,7 @@ p { margin: 0; }
 .ditem .sold-out { margin-top: 8px; }
 .ditem__side .sold-out { margin-top: 0; }
 
-/* o texto vem da planilha: palavra comprida quebra a linha em vez de alargar a página */
+/* o texto vem do banco: palavra comprida quebra a linha em vez de alargar a página */
 .cv-title, .cv-author, .bcard__title, .bcard__author, .bcard__meta, .mb__title, .mb__author, .mb__syn, .mb__facts dd,
 .ditem h5, .ditem small, .order__list span:first-child, .sim p, .or-pick, .af, .toast span { overflow-wrap: anywhere; }
 
@@ -957,6 +958,10 @@ button.tag:hover { background: var(--gold); color: var(--bg); }
 .edition input { position: absolute; opacity: 0; }
 .edition b { display: block; font: .64rem var(--f-display); letter-spacing: .16em; text-transform: uppercase; }
 .edition small { color: var(--muted); font-style: italic; }
+.edition .edition__stock { display: block; color: var(--text-2); }
+.edition .is-low { color: var(--gold-ink); }
+.edition:has(input:disabled) { border-style: dashed; cursor: not-allowed; }
+.edition:has(input:disabled) b { color: var(--muted); }
 .edition:hover { border-color: var(--line-strong); }
 .edition:has(input:checked) { border-color: var(--gold); background: color-mix(in srgb, var(--gold) 10%, transparent); }
 .edition:has(input:focus-visible) { outline: 2px solid var(--gold); outline-offset: 2px; }
@@ -1002,6 +1007,8 @@ button.tag:hover { background: var(--gold); color: var(--bg); }
 .qty { display: inline-flex; align-items: center; border: 1px solid var(--line); border-radius: 3px; margin-top: 8px; }
 .qty button { width: 28px; height: 28px; display: grid; place-items: center; }
 .qty button:hover { color: var(--gold-ink); }
+.qty [aria-disabled] { cursor: not-allowed; }
+.qty [aria-disabled] .ic { opacity: .35; }
 .qty .ic { width: 14px; height: 14px; }
 .qty span { min-width: 24px; text-align: center; font-size: .95rem; }
 .ditem__side { display: grid; justify-items: end; gap: 8px; }

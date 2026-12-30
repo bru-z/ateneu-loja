@@ -1,0 +1,20 @@
+{
+  // Banco local, só para testes neste computador. O que não aparece aqui usa o padrão do Supabase.
+  "$schema": "https://supabase.com/schemas/config/v1.json",
+  "project_id": "ateneu-loja",
+
+  "api": { "schemas": ["public"] },
+  "db": {
+    "major_version": 17,
+    "seed": { "enabled": true, "sql_paths": ["./seed.sql"] }
+  },
+
+  // Partes ainda sem uso: desligadas para o banco abrir mais rápido e pesar menos.
+  "auth": { "enabled": false },
+  "realtime": { "enabled": false },
+  "storage": { "enabled": false },
+  "studio": { "enabled": false },
+  "local_smtp": { "enabled": false },
+  "edge_runtime": { "enabled": false },
+  "analytics": { "enabled": false }
+}
