@@ -8,8 +8,8 @@
 | `functions/checkout` | Reserva os livros e abre, retoma ou cancela o pagamento no Stripe |
 | `functions/stripe-webhook` | Recebe os avisos do Stripe e confirma ou cancela o pedido |
 | `functions/expire-orders` | Encerra os pedidos vencidos que ficaram sem aviso |
-| `agendamento.sql` | Faz o banco chamar `expire-orders` a cada cinco minutos (só no projeto da internet) |
-| `tests/` | Permissões, reserva, disputa pelo estoque, avisos repetidos e painel |
+| `agendamento.sql` | As rotinas do banco: pedidos vencidos, a cada cinco minutos, e volta ao início, a cada hora (só no projeto da internet) |
+| `tests/` | Permissões, reserva, disputa pelo estoque, avisos repetidos, painel, limites e volta ao início |
 | `config.jsonc` | Configuração do banco de testes e das funções |
 
 ## Como uma compra acontece
@@ -39,7 +39,22 @@ A loja não pede nome, endereço nem e-mail. Cada pedido é aberto por um códig
 - **Duas pessoas ao mesmo tempo:** o estoque muda por soma, então uma venda feita com a tela aberta não é apagada. Um pedido só muda se ainda estiver na situação que a pessoa via.
 - **Ao vivo:** preço e estoque chegam sozinhos às lojas abertas, pelo Realtime. Os pedidos do painel são consultados a cada 10 segundos.
 
-**Antes de aplicar o painel na internet:** faltam o limite de uso por visitante e a volta automática ao estado inicial. Sem eles, qualquer pessoa pode esvaziar o estoque.
+## A demonstração aberta
+
+Qualquer pessoa pode comprar e mexer no painel. Estes são os limites, todos conferidos no banco:
+
+| O quê | Limite |
+|---|---|
+| Unidades de cada edição por pedido | 3 (`settings.max_per_item`) |
+| Pedidos sem pagar | 2 por visitante e 25 na loja |
+| Pedidos por visitante | 10 até a próxima limpeza |
+| Mudanças no painel | 15 por minuto e 60 por hora para cada visitante; 400 por hora somando todos |
+
+- **Entrada:** na primeira compra, ou ao abrir o painel, o visitante recebe uma entrada anônima do Supabase (`js/visita.js`). Antes dela, o Turnstile, da Cloudflare, confere se é uma pessoa. Quem só olha a loja não passa por isso.
+- **Volta ao início:** a cada hora cheia, `private.reset_demo` devolve preços e estoque aos valores de `private.start_editions` e recria os pedidos de exemplo. Ficam os pedidos à espera de pagamento e os dos últimos 30 minutos, com os livros deles fora do estoque.
+- **Limpeza:** entradas anônimas com mais de um dia são apagadas na mesma rotina.
+
+Para voltar ao início na hora: `select private.reset_demo();` no SQL Editor.
 
 ## Chaves secretas
 
@@ -50,6 +65,10 @@ Ficam só no painel do Supabase, em **Edge Functions > Secrets**. Nunca no códi
 | `STRIPE_KEY` | Chave de teste do Stripe. Uma chave real é recusada |
 | `STRIPE_WEBHOOK_SECRET` | Segredo do endereço que recebe os avisos (`whsec_…`) |
 | `SITE_URL` | Endereço do site. Só ele pode iniciar pagamentos |
+
+A chave secreta do Turnstile fica em outro lugar do mesmo painel: **Authentication > Attack Protection**. A chave do site (`sitekey`) é pública e vai em `js/config.js`.
+
+No projeto da internet, em **Authentication > Sign In / Providers**, a entrada anônima precisa estar ligada, e o cadastro por e-mail, desligado.
 
 ## Testar neste computador
 
@@ -63,7 +82,7 @@ node supabase/gerar-dados.mjs refaz o seed.sql, se js/data.js mudar
 npx supabase stop             desliga
 ```
 
-Nada disso toca no banco da internet. Se for rodar as funções aqui, use chaves inventadas: o Supabase CLI grava as que recebe em `supabase/.temp`.
+Nada disso toca no banco da internet. O Turnstile daqui usa uma chave de teste da Cloudflare, que aprova sempre: em `js/config.js`, use a chave de site `1x00000000000000000000AA`, sem registrar a troca em um commit. Se for rodar as funções aqui, use chaves inventadas: o Supabase CLI grava as que recebe em `supabase/.temp`.
 
 Para abrir a loja com pagamento, use um servidor local (abrir o `index.html` direto não funciona, porque o endereço precisa ser o de `SITE_URL`):
 

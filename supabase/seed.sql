@@ -1379,4 +1379,8 @@ insert into public.editions (book_id, kind, price_cents, stock) values
 ('azul', 'capa-dura', 6790, 12),
 ('azul', 'colecionador', 11790, 1);
 
+-- o ponto de partida da demonstração, e os pedidos de exemplo
+insert into private.start_editions select book_id, kind, price_cents, stock from public.editions;
+select private.reset_demo();
+
 commit;

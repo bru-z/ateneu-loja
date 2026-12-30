@@ -70,7 +70,9 @@
       return show(["quill", "Não foi possível abrir o pedido", "Confira a internet e tente de novo. O que você já fez está guardado.", ["again", "shop"]]);
     }
     if (order?.status !== "pendente") confirming = false;
-    if (!order) return show(["book", "Nenhum pedido por aqui", "O último pedido aparece só no navegador em que foi feito.", ["shop"]]);
+    if (!order) return show(Checkout.exists()
+      ? ["book", "Este pedido já saiu da demonstração", "A cada hora, a loja volta ao início e os pedidos antigos são apagados.", ["shop"]]
+      : ["book", "Nenhum pedido por aqui", "O último pedido aparece só no navegador em que foi feito.", ["shop"]]);
     if (confirming && order.status === "pendente") {
       if (Date.now() - since > POLL_FOR) {
         return show(["clock", "O pagamento ainda não apareceu", "Às vezes a confirmação demora alguns minutos. Seu pedido está guardado: volte a esta página daqui a pouco.", ["again", "shop"]], order);

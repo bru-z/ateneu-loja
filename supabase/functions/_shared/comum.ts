@@ -37,6 +37,16 @@ export async function rpc(name: string, args: Record<string, unknown> = {}) {
   return body;
 }
 
+/* ---------------- Visitante ---------------- */
+// Quem está comprando: a entrada anônima que o site manda junto. O Supabase confere se ela é válida e ainda existe.
+export async function visitorOf(req: Request): Promise<string | null> {
+  const authorization = req.headers.get("authorization");
+  if (!authorization) return null;
+  const res = await fetch(`${env("SUPABASE_URL")}/auth/v1/user`, { headers: { apikey: secretKey, authorization } });
+  if (res.status >= 500) throw new Error(`visitante: ${res.status}`);
+  return res.ok ? (await res.json()).id ?? null : null;
+}
+
 /* ---------------- Encerrar ---------------- */
 // o que a sessão do Stripe diz sobre o pedido; null: ainda não dá para saber
 export const outcomeOf = (s: Stripe.Checkout.Session) =>

@@ -4,33 +4,35 @@ begin;
 create extension if not exists pgtap with schema extensions;
 select plan(43);
 
+delete from public.stock_moves; delete from public.orders;
 update public.editions set stock = 5, price_cents = 5000 where book_id = 'o-idiota' and kind = 'brochura';
 update public.editions set stock = 1, price_cents = 9000 where book_id = 'o-idiota' and kind = 'capa-dura';
+update public.editions set stock = 2 where book_id = 'o-idiota' and kind = 'colecionador';
 create function pg_temp.stock(k text) returns int language sql as $$ select stock from public.editions where book_id = 'o-idiota' and kind = k $$;
 create function pg_temp.item(k text, q int) returns jsonb language sql as $$ select jsonb_build_object('book', 'o-idiota', 'ed', k, 'qty', q) $$;
 create function pg_temp.code(n int) returns text language sql as $$ select lpad(n::text, 32, '0') $$;
 create function pg_temp.id(n int) returns uuid language sql as $$ select id from public.orders where code_hash = private.hash_code(pg_temp.code(n)) $$;
 
 /* ---------------- Criar ---------------- */
-select is(public.create_order(pg_temp.code(1), jsonb_build_array(pg_temp.item('brochura', 2)), 'entrega') ->> 'total_cents', '11990', 'entrega abaixo de R$ 200 soma o frete');
+select is(public.create_order(pg_temp.code(1), jsonb_build_array(pg_temp.item('brochura', 2)), 'entrega', gen_random_uuid()) ->> 'total_cents', '11990', 'entrega abaixo de R$ 200 soma o frete');
 select is(pg_temp.stock('brochura'), 3, 'a reserva baixa o estoque');
 select results_eq($$ select reason, stock_before, stock_after from public.stock_moves where order_id = pg_temp.id(1) $$, $$ values ('reserva', 5, 3) $$, 'e fica no histórico');
-select is(public.create_order(pg_temp.code(1), jsonb_build_array(pg_temp.item('brochura', 2)), 'entrega') ->> 'id', pg_temp.id(1)::text, 'o mesmo código devolve o mesmo pedido');
+select is(public.create_order(pg_temp.code(1), jsonb_build_array(pg_temp.item('brochura', 2)), 'entrega', gen_random_uuid()) ->> 'id', pg_temp.id(1)::text, 'o mesmo código devolve o mesmo pedido');
 select is(pg_temp.stock('brochura'), 3, 'sem reservar de novo');
-select is(public.create_order(pg_temp.code(2), jsonb_build_array(pg_temp.item('capa-dura', 1)), 'retirada') ->> 'total_cents', '9000', 'retirada não tem frete');
-select is(public.create_order(pg_temp.code(3), jsonb_build_array(pg_temp.item('brochura', 1), pg_temp.item('capa-dura', 1)), 'retirada'),
+select is(public.create_order(pg_temp.code(2), jsonb_build_array(pg_temp.item('capa-dura', 1)), 'retirada', gen_random_uuid()) ->> 'total_cents', '9000', 'retirada não tem frete');
+select is(public.create_order(pg_temp.code(3), jsonb_build_array(pg_temp.item('brochura', 1), pg_temp.item('capa-dura', 1)), 'retirada', gen_random_uuid()),
   '{"missing": [{"ed": "capa-dura", "book": "o-idiota", "left": 0}]}', 'falta um item: a resposta diz qual e quanto há');
 select is(pg_temp.stock('brochura'), 3, 'e nada é reservado');
 select is(pg_temp.id(3), null, 'nem o pedido é criado');
-select is(public.create_order(pg_temp.code(4), jsonb_build_array(pg_temp.item('brochura', 2), pg_temp.item('brochura', 2)), 'retirada') #>> '{missing,0,left}', '3', 'o mesmo item em duas linhas é somado');
+select is(public.create_order(pg_temp.code(4), jsonb_build_array(pg_temp.item('colecionador', 1), pg_temp.item('colecionador', 2)), 'retirada', gen_random_uuid()) #>> '{missing,0,left}', '2', 'o mesmo item em duas linhas é somado');
 update public.settings set free_shipping_cents = 5000;
-select is(public.create_order(pg_temp.code(5), jsonb_build_array(pg_temp.item('brochura', 1)), 'entrega') ->> 'total_cents', '5000', 'a partir do valor da tabela, o frete é grátis');
+select is(public.create_order(pg_temp.code(5), jsonb_build_array(pg_temp.item('brochura', 1)), 'entrega', gen_random_uuid()) ->> 'total_cents', '5000', 'a partir do valor da tabela, o frete é grátis');
 select ok((select expires_at between now() + interval '30 minutes' and now() + interval '32 minutes' from public.orders where id = pg_temp.id(5)), 'o pagamento vale 31 minutos');
 update public.editions set price_cents = 1 where book_id = 'o-idiota';
 select is((select price_cents from public.order_items where order_id = pg_temp.id(5)), 5000, 'mudar o preço depois não muda o pedido');
 update public.editions set price_cents = 5000 where book_id = 'o-idiota';
 
-select throws_ok(format('select public.create_order(%L, %L, %L)', c, i, d), '22023', null, m) from (values
+select throws_ok(format('select public.create_order(%L, %L, %L, gen_random_uuid())', c, i, d), '22023', null, m) from (values
   ('curto', jsonb_build_array(pg_temp.item('brochura', 1)), 'retirada', 'código fora do formato é recusado'),
   (null, jsonb_build_array(pg_temp.item('brochura', 1)), 'retirada', 'sem código é recusado'),
   (pg_temp.code(9), '[]', 'retirada', 'pedido vazio é recusado'),
@@ -40,9 +42,9 @@ select throws_ok(format('select public.create_order(%L, %L, %L)', c, i, d), '220
   (pg_temp.code(9), jsonb_build_array(pg_temp.item('brochura', null)), 'retirada', 'sem quantidade é recusado'),
   (pg_temp.code(9), jsonb_build_array(pg_temp.item('brochura', 1)), 'correio', 'entrega desconhecida é recusada')
 ) t(c, i, d, m);
-select is(public.create_order(pg_temp.code(9), '[{"book": "nao-existe", "ed": "brochura", "qty": 1}]', 'retirada') #>> '{missing,0,left}', '0', 'livro que não existe conta como esgotado');
+select is(public.create_order(pg_temp.code(9), '[{"book": "nao-existe", "ed": "brochura", "qty": 1}]', 'retirada', gen_random_uuid()) #>> '{missing,0,left}', '0', 'livro que não existe conta como esgotado');
 update public.books set active = false where id = 'o-idiota';
-select is(public.create_order(pg_temp.code(9), jsonb_build_array(pg_temp.item('brochura', 1)), 'retirada') #>> '{missing,0,left}', '0', 'livro desativado também');
+select is(public.create_order(pg_temp.code(9), jsonb_build_array(pg_temp.item('brochura', 1)), 'retirada', gen_random_uuid()) #>> '{missing,0,left}', '0', 'livro desativado também');
 update public.books set active = true where id = 'o-idiota';
 
 /* ---------------- Encerrar ---------------- */
@@ -61,7 +63,7 @@ select is(public.settle_order(pg_temp.id(5), 'pago', 1, 'evt_teste_5', 't'), 're
 select is(public.settle_order(gen_random_uuid(), 'pago', 1, 'evt_teste_6', 't'), 'desconhecido', 'pagamento de outro lugar é ignorado');
 
 /* ---------------- Pedidos vencidos ---------------- */
-select lives_ok(format('select public.create_order(%L, %L, %L)', pg_temp.code(6), jsonb_build_array(pg_temp.item('brochura', 1)), 'retirada'), 'mais um pedido');
+select lives_ok(format('select public.create_order(%L, %L, %L, gen_random_uuid())', pg_temp.code(6), jsonb_build_array(pg_temp.item('brochura', 1)), 'retirada'), 'mais um pedido');
 select is_empty('select * from public.claim_overdue_orders()', 'pedido dentro do prazo não é incomodado');
 update public.orders set expires_at = now() - interval '5 minutes' where id = pg_temp.id(6);
 select results_eq('select id, final from public.claim_overdue_orders()', $$ select pg_temp.id(6), false $$, 'depois do prazo, a rotina o recebe');

@@ -12,9 +12,9 @@ create function pg_temp.status(p_code text) returns text language sql as $$ sele
 delete from public.stock_moves; delete from public.orders;
 update public.editions set stock = 10, price_cents = 7000 where book_id = 'o-idiota';
 do $$ begin
-  perform public.create_order(repeat('a', 32), '[{"book":"o-idiota","ed":"brochura","qty":2}]', 'entrega');
-  perform public.create_order(repeat('b', 32), '[{"book":"o-idiota","ed":"capa-dura","qty":1}]', 'retirada');
-  perform public.create_order(repeat('c', 32), '[{"book":"o-idiota","ed":"brochura","qty":1}]', 'retirada');
+  perform public.create_order(repeat('a', 32), '[{"book":"o-idiota","ed":"brochura","qty":2}]', 'entrega', gen_random_uuid());
+  perform public.create_order(repeat('b', 32), '[{"book":"o-idiota","ed":"capa-dura","qty":1}]', 'retirada', gen_random_uuid());
+  perform public.create_order(repeat('c', 32), '[{"book":"o-idiota","ed":"brochura","qty":1}]', 'retirada', gen_random_uuid());
   perform public.settle_order(pg_temp.id('a'), 'pago', 14000 + 1990);
   perform public.settle_order(pg_temp.id('b'), 'pago', 7000);
 end $$;

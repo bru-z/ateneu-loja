@@ -25,18 +25,29 @@ const Checkout = (() => {
       const res = await fetch(`${db.endereco}/${path}`, {
         method: "POST", signal: stop.signal, headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body)
       });
-      if (!res.ok) throw new Error(`resposta ${res.status}`);
+      if (!res.ok) throw Object.assign(new Error(`resposta ${res.status}`), { status: res.status });
       return await res.json();
     } finally { clearTimeout(timer); }
   }
-  const ask = (action, { code, items, delivery }) => post("functions/v1/checkout", { action, code, items, delivery }, {}, 30000);
+  const ask = (action, { code, items, delivery }, headers = {}) => post("functions/v1/checkout", { action, code, items, delivery }, headers, 30000);
+  // só criar um pedido pede a entrada de visitante: é por ela que o banco conta os pedidos de cada pessoa
+  async function create(o, box) {
+    const res = await Visitor.run(async (_, session) => {
+      try { return { data: await ask("create", o, { authorization: `Bearer ${session.access_token}` }) }; }
+      catch (e) { if (e.status === 401) return { status: 401, error: e }; throw e; }
+    }, box);
+    if (res.error) throw res.error;
+    return res.data;
+  }
   const isPaid = status => !!status && !["pendente", "cancelado"].includes(status);
 
   // Abre o pagamento de { items: [{ book, ed, qty }], delivery }. Devolve um destes:
   // { url, total }: endereço do pagamento e valor calculado pelo banco
   // { missing: [{ book, ed, left }] }: faltou estoque, e nada foi reservado
+  // { busy: "visitor" ou "store" }: limite de pedidos desta pessoa ou da loja, e nada foi reservado
   // { paid: true }: o pedido anterior, que parecia em aberto, já estava pago
-  async function start(items, delivery) {
+  // box: onde a conferência contra robôs aparece, se precisar de um clique
+  async function start(items, delivery, box) {
     let o = saved();
     if (!o?.open) o = null;
     if (o && JSON.stringify([o.items, o.delivery]) !== JSON.stringify([items, delivery])) {
@@ -47,9 +58,9 @@ const Checkout = (() => {
     for (let attempt = 1; ; attempt++) {
       // o código é guardado antes do envio: se a resposta se perder, tentar de novo não cria outro pedido
       if (!o) save(o = { code: newCode(), items, delivery, open: true });
-      const res = await ask("create", o);
+      const res = await create(o, box);
       if (res.url) return res;
-      if (res.missing) { save(null); return res; }
+      if (res.missing || res.busy) { save(null); return res; }
       if (isPaid(res.closed)) return { paid: true };
       if (attempt === 2) throw new Error("pedido encerrado");
       o = null; // o pedido anterior venceu ou foi cancelado: faz um novo

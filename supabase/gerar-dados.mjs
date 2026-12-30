@@ -39,6 +39,10 @@ ${books.join(",\n")};
 insert into public.editions (book_id, kind, price_cents, stock) values
 ${editions.join(",\n")};
 
+-- o ponto de partida da demonstração, e os pedidos de exemplo
+insert into private.start_editions select book_id, kind, price_cents, stock from public.editions;
+select private.reset_demo();
+
 commit;
 `);
 console.log(`${books.length} livros e ${editions.length} edições em supabase/seed.sql`);

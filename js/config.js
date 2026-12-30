@@ -13,6 +13,10 @@ const LOJA = {
   // A chave secreta (sb_secret_) nunca entra aqui nem em nenhum arquivo do projeto.
   banco: {
     endereco: "https://oulvkqtveiovteinnueo.supabase.co",
-    chave: "sb_publishable_n8D-Ng6VT2ANZi6sArkoWg_cWm9IAr4"
+    chave: "sb_publishable_n8D-Ng6VT2ANZi6sArkoWg_cWm9IAr4",
+
+    // Chave do site (sitekey) no Turnstile, da Cloudflare: também é pública. A secreta fica só no painel do Supabase.
+    // Vazia: a compra e o painel não fazem a conferência contra robôs.
+    turnstile: "0x4AAAAAAHJdttIIihBdMVxg"
   }
 };

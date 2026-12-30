@@ -10,7 +10,12 @@
   },
 
   // O painel usa uma entrada anônima, sem senha. Cadastro por e-mail fica fechado.
-  "auth": { "enabled": true, "enable_anonymous_sign_ins": true, "email": { "enabled": false } },
+  "auth": {
+    "enabled": true, "enable_anonymous_sign_ins": true, "email": { "enabled": false },
+    // chave de teste publicada pela Cloudflare: aprova sempre. A de verdade fica só no painel do Supabase
+    "captcha": { "enabled": true, "provider": "turnstile", "secret": "1x0000000000000000000000000000000AA" },
+    "rate_limit": { "anonymous_users": 1000 } // por hora. Na internet valem os 30 do Supabase
+  },
   "realtime": { "enabled": true },
 
   // Partes ainda sem uso: desligadas para o banco abrir mais rápido e pesar menos.

@@ -25,10 +25,10 @@ const Catalog = (() => {
     // o Supabase devolve no máximo 1.000 livros por vez; !inner deixa de fora o livro sem nenhuma edição à venda
     const [rows, [settings]] = await Promise.all([
       read("books?select=id,title,author,year,genres,country,pages,synopsis,featured,editions!inner(kind,price_cents,stock)&order=position", signal),
-      read("settings?select=free_shipping_cents,shipping_cents", signal)
+      read("settings?select=free_shipping_cents,shipping_cents,max_per_item", signal)
     ]);
     if (!rows.length) throw new Error("nenhum livro cadastrado");
-    return { books: rows.map(toBook), freeShipping: settings.free_shipping_cents, shipping: settings.shipping_cents };
+    return { books: rows.map(toBook), freeShipping: settings.free_shipping_cents, shipping: settings.shipping_cents, maxPerItem: settings.max_per_item };
   }
   const toBook = r => complete({
     id: r.id, t: r.title, a: r.author, y: r.year, g: r.genres, o: r.country, p: r.pages, s: r.synopsis, best: r.featured,
@@ -45,6 +45,7 @@ const Catalog = (() => {
   // stock: null quer dizer "não se sabe": o livro pode ser pedido, e a loja confirma na conversa
   const local = () => ({
     freeShipping: FREE_SHIPPING,
+    maxPerItem: Infinity, // sem limite: na conversa, é a loja que decide
     books: LOCAL_BOOKS.map(b => complete({
       ...b, best: BEST.has(b.t),
       eds: EDITIONS.map(({ k, n, d, add }) => ({ k, n, d, price: Math.round((b.price + add) * 100), stock: null }))

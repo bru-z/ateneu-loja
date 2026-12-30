@@ -36,6 +36,9 @@ const Comum = (() => {
     if (!a.isConnected && same && box?.isConnected) $(same, box)?.focus({ preventScroll: true });
   }
 
+  // a demonstração volta ao início a cada hora cheia (supabase/agendamento.sql)
+  const nextReset = () => new Date(Math.ceil(Date.now() / 36e5) * 36e5).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+
   const storage = area => ({
     get(k, d) { try { const v = window[area].getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
     set(k, v) { try { window[area].setItem(k, JSON.stringify(v)); } catch (e) { /* sem armazenamento */ } }
@@ -48,5 +51,5 @@ const Comum = (() => {
   const savedTheme = store.get("ateneu-theme", null);
   if (savedTheme) document.documentElement.dataset.theme = savedTheme;
 
-  return { $, $$, brl, esc, icon, sumsHTML, stockLabel, toast, keepFocus, store, tabStore, shop };
+  return { $, $$, brl, esc, icon, sumsHTML, stockLabel, toast, keepFocus, nextReset, store, tabStore, shop };
 })();

@@ -16,7 +16,7 @@
 
   /* ---------------- Livros ---------------- */
   // do banco ou, sem ele, de js/data.js; enquanto isso, a tela de abertura continua
-  const [{ books: BOOKS, freeShipping: FREE_SHIPPING, shipping: SHIPPING, online }, reserved] = await Promise.all([Catalog.load(), Checkout.reserved()]);
+  const [{ books: BOOKS, freeShipping: FREE_SHIPPING, shipping: SHIPPING, maxPerItem: MAX_PER_ITEM, online }, reserved] = await Promise.all([Catalog.load(), Checkout.reserved()]);
   const shelf = new Map(BOOKS.map(b => [b.id, b]));
   const byId = id => shelf.get(id);
   const editionOf = i => byId(i.id)?.eds.find(e => e.k === i.ed); // i: item da sacola
@@ -653,7 +653,8 @@
   ];
   // o estoque pode ter baixado depois que o livro foi guardado: vale o que ainda há,
   // e a edição que esgotou continua à vista na sacola, mas fora da conta e do pedido
-  const left = i => editionOf(i).stock ?? Infinity;
+  const left = i => Math.min(editionOf(i).stock ?? Infinity, MAX_PER_ITEM);
+  const limited = i => editionOf(i).stock > MAX_PER_ITEM; // há mais em estoque do que se pode levar
   const qtyOf = i => Math.min(i.qty, left(i));
   const buying = () => cart.filter(qtyOf);
   const cartQty = () => buying().reduce((s, i) => s + qtyOf(i), 0);
@@ -673,7 +674,7 @@
     const item = cart.find(i => i.id === id && i.ed === ed) || { id, ed, qty: 0 };
     if (qtyOf(item) >= left(item)) {
       const n = left(item);
-      toast(n === 0 ? "Esta edição acabou de esgotar" : n === 1 ? "A última unidade já está na sua sacola" : `As ${n} unidades em estoque já estão na sua sacola`, "bag");
+      toast(limited(item) ? `O limite é de ${n} unidades de cada edição` : n === 0 ? "Esta edição acabou de esgotar" : n === 1 ? "A última unidade já está na sua sacola" : `As ${n} unidades em estoque já estão na sua sacola`, "bag");
       return;
     }
     item.qty = qtyOf(item) + 1;
@@ -786,8 +787,9 @@
       ${gift ? `<p class="order__way">Um marcador de página vai de brinde.</p>` : ""}
     </div>`;
     foot.innerHTML = `<dl class="sums" id="sums" aria-live="polite"></dl>
+      <div class="check" id="payCheck"></div>
       <button class="btn btn--gold" id="pay">Ir para o pagamento ${icon("arrow")}</button>
-      <p class="order__demo">Demonstração: a loja é fictícia e nada é cobrado. Por isso, não pedimos endereço.</p>`;
+      <p class="order__demo">Demonstração: nada é cobrado, e não pedimos endereço. No pagamento, não use dados reais.</p>`;
     const refresh = () => { $("#sums").innerHTML = sumsHTML(subtotal(), order.way, shipping()); };
     refresh();
     $$("input[name=way]", body).forEach(r => r.addEventListener("change", () => { order.way = r.value; refresh(); }));
@@ -800,12 +802,17 @@
     btn.setAttribute("aria-disabled", "true");
     btn.textContent = "Reservando os livros…";
     try {
-      const res = await Checkout.start(buying().map(i => ({ book: i.id, ed: i.ed, qty: qtyOf(i) })), order.way);
+      const res = await Checkout.start(buying().map(i => ({ book: i.id, ed: i.ed, qty: qtyOf(i) })), order.way, $("#payCheck"));
       if (res.missing) {
         mine.clear(); // o pedido anterior, se havia um, foi cancelado
         res.missing.forEach(m => { const e = editionOf({ id: m.book, ed: m.ed }); if (e) e.stock = m.left; });
         notice = "O estoque mudou enquanto você escolhia. Confira a sua sacola antes de continuar.";
         updateCounts(); render();
+      } else if (res.busy) {
+        mine.clear();
+        notice = res.busy === "store"
+          ? "Há muitas compras abertas na loja agora. Sua sacola continua guardada: tente de novo em alguns minutos."
+          : "Você chegou ao limite de pedidos desta demonstração. Sua sacola continua guardada: tente de novo mais tarde.";
       } else {
         // preço mudado com o site aberto: a página do pedido mostra o novo total antes do pagamento
         location.href = res.paid ? "pedido.html" : res.total === shownTotal ? res.url : "pedido.html?conferir";
@@ -816,6 +823,7 @@
       payDown = true;
     }
     leaving = body.inert = false;
+    tab = "cart"; // a pessoa pode ter ido aos favoritos enquanto esperava
     goToStep(payDown ? "order" : "cart");
   }
   // quem volta com o botão do navegador encontra a sacola como ela está agora
@@ -860,6 +868,7 @@
 
   const lastOrder = () => online && Checkout.exists() ? `<a class="order__link" href="pedido.html">Ver meu último pedido</a>` : "";
   function renderDrawer() {
+    if (leaving) return; // a conferência contra robôs pode estar aqui: a sacola fica como está até o pagamento abrir
     $$(".tab", drawer).forEach(t => t.classList.toggle("is-active", t.dataset.tab === tab));
     const body = $("#drawerBody"), foot = $("#drawerFoot");
     if (tab === "cart") {
@@ -876,7 +885,7 @@
           return `<div class="ditem">
             <div data-open="${b.id}">${cover(b)}</div>
             <div><h5><button class="ditem__title" data-open="${b.id}">${esc(b.t)}</button></h5><small>${esc(b.a)} · ${editionOf(i).n}</small>
-              ${qty ? `<div class="qty"><button data-dec="${idx}" aria-label="Diminuir">${icon("minus")}</button><span>${qty}</span><button data-inc="${idx}" aria-label="Aumentar" ${full ? `aria-disabled="true"` : ""}>${icon("plus")}</button></div>${full ? `<small>Só há ${qty} em estoque</small>` : ""}` : SOLD_OUT}</div>
+              ${qty ? `<div class="qty"><button data-dec="${idx}" aria-label="Diminuir">${icon("minus")}</button><span>${qty}</span><button data-inc="${idx}" aria-label="Aumentar" ${full ? `aria-disabled="true"` : ""}>${icon("plus")}</button></div>${full ? `<small>${limited(i) ? `Até ${qty} de cada edição` : `Só há ${qty} em estoque`}</small>` : ""}` : SOLD_OUT}</div>
             <div class="ditem__side">${qty ? `<span class="price">${brl(itemPrice(i) * qty)}</span>` : ""}<button class="ditem__rm" data-rm="${idx}" aria-label="Remover">${icon("trash")}</button></div>
           </div>`;
         }).join("") + lastOrder();

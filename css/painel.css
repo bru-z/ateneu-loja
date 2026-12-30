@@ -14,6 +14,16 @@
 .panel__legal { padding: 0 var(--gutter) 40px; text-align: center; }
 #panel { display: grid; gap: 26px; }
 
+.panel__note { color: var(--text-2); }
+.panel__note strong { color: var(--text); font-weight: 600; }
+
+/* primeira visita */
+.gate { display: grid; gap: 16px; justify-items: start; max-width: 620px; padding: 28px; background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--radius); line-height: 1.45; }
+.gate h2 { font-size: 1.25rem; font-weight: 400; }
+.gate p, .gate ul { color: var(--text-2); }
+.gate ul { margin: 0; padding-left: 1.2em; display: grid; gap: 6px; }
+.gate li::marker { color: var(--gold-ink); }
+
 /* resumo */
 .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
 .card { display: grid; gap: 4px; align-content: start; padding: 18px 20px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); transition: border-color .3s; }
@@ -76,6 +86,8 @@ a.card:hover { border-color: var(--gold); }
 .moves b { white-space: nowrap; font-weight: 600; }
 
 @media (max-width: 700px) {
+  .gate { padding: 22px 20px; justify-items: stretch; }
+  .gate .btn { justify-content: center; }
   .cards { grid-template-columns: 1fr 1fr; gap: 10px; }
   .card { padding: 14px 16px; }
   .card:first-child { grid-column: 1 / -1; }

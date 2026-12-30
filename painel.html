@@ -40,13 +40,23 @@
 
 <main class="panel__main" id="content" tabindex="-1">
   <h1>Painel da loja</h1>
-  <p class="panel__lead">É por aqui que a equipe da livraria cuida dos pedidos e do estoque. <strong>Demonstração:</strong> a loja é fictícia, e você pode mexer à vontade.</p>
+  <p class="panel__lead">É por aqui que a equipe da livraria cuida dos pedidos e do estoque.</p>
 
-  <div class="panel__state" id="state" role="status">
-    <p>Abrindo o painel…</p>
-  </div>
+  <section class="gate" id="gate" aria-labelledby="gateTitle" hidden>
+    <h2 id="gateTitle">Experimente como se a loja fosse sua</h2>
+    <p>Marque pedidos como separados, mude preços e estoque e veja a loja mudar na hora. Não precisa de senha nem de cadastro.</p>
+    <ul>
+      <li>A loja é fictícia: pode mexer à vontade.</li>
+      <li>Outras pessoas podem estar testando ao mesmo tempo.</li>
+      <li>A cada hora, preços, estoque e pedidos voltam ao início.</li>
+    </ul>
+    <button class="btn btn--gold" id="enter">Experimentar o painel</button>
+  </section>
+  <div class="check" id="check"></div>
+  <div class="panel__state" id="state" role="status"></div>
 
   <div id="panel" hidden>
+    <p class="panel__note"><strong>Demonstração:</strong> outras pessoas podem estar mexendo agora. Tudo volta ao início às <span id="resetAt"></span>.</p>
     <section class="cards" aria-label="Resumo">
       <div class="card"><span>Vendas de hoje</span><b id="sales"></b><small id="salesCount"></small></div>
       <a class="card" href="#pedidos" data-show="pago"><span>A separar</span><b id="toPrepare"></b><small id="toPrepareText"></small></a>
@@ -105,6 +115,7 @@
 <script src="js/data.js"></script>
 <script src="js/catalogo.js"></script>
 <script src="js/ao-vivo.js"></script>
+<script src="js/visita.js"></script>
 <script src="js/painel.js"></script>
 </body>
 </html>

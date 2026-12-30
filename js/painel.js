@@ -7,30 +7,20 @@
 (() => {
   "use strict";
 
-  const { $, $$, brl, esc, icon, stockLabel, toast, keepFocus, shop } = Comum;
+  const { $, $$, brl, esc, icon, stockLabel, toast, keepFocus, nextReset } = Comum;
   const { norm } = Catalog;
-  const db = shop.banco || {};
   const PAGE = 24, REFRESH = 10000;
   const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
-  /* ---------------- Entrada e chamadas ---------------- */
-  let client;
-  async function enter() {
-    const { data } = await client.auth.getSession();
-    if (data.session) return;
-    const { error } = await client.auth.signInAnonymously();
-    if (error) throw error;
-  }
+  /* ---------------- Chamadas ao banco ---------------- */
   async function call(name, args) {
-    await enter();
-    let res = await client.rpc(name, args);
-    if (res.status === 401 || res.status === 403) { // a entrada venceu ou foi apagada: faz outra
-      await client.auth.signOut({ scope: "local" });
-      await enter();
-      res = await client.rpc(name, args);
-    }
-    if (res.error) throw new Error(res.error.message || `resposta ${res.status}`);
-    return res.data;
+    const res = await Visitor.run(client => client.rpc(name, args), $("#check"));
+    if (!res.error) return res.data;
+    const e = new Error(res.error.message || `resposta ${res.status}`);
+    if (res.status === 429) e.limit = /minuto/.test(e.message) // private.count_change
+      ? "Foram muitas mudanças seguidas. Espere um minuto e tente de novo."
+      : `O limite de mudanças desta hora acabou. Tudo volta ao início às ${nextReset()}.`;
+    throw e;
   }
 
   /* ---------------- Datas ---------------- */
@@ -181,7 +171,7 @@
     $("#edDelta").focus();
     loadMoves();
   }
-  const REASONS = { reserva: "Compra", devolucao: "Compra cancelada", ajuste: "Mudança no painel" };
+  const REASONS = { reserva: "Compra", devolucao: "Compra cancelada", ajuste: "Mudança no painel", reinicio: "Volta ao início da demonstração" };
   async function loadMoves() {
     const { b, e } = editing;
     let html;
@@ -215,7 +205,7 @@
       if (!res.ok && stillOpen()) wrong("O estoque mudou enquanto você editava. Confira o número e salve de novo.", $("#edDelta"));
     } catch (err) {
       console.warn(`Painel: ${err.message}`);
-      stillOpen() ? setError("Não foi possível salvar. Tente de novo daqui a pouco.") : failed(err);
+      stillOpen() ? setError(err.limit || "Não foi possível salvar. Tente de novo daqui a pouco.") : failed(err);
     }
     $("#edSave").disabled = false;
   });
@@ -261,7 +251,7 @@
 
   function failed(e) {
     console.warn(`Painel: ${e.message}`);
-    toast("O painel não respondeu. Tente de novo daqui a pouco.", "quill");
+    toast(e.limit || "O painel não respondeu. Tente de novo daqui a pouco.", "quill");
   }
 
   /* ---------------- Início ---------------- */
@@ -269,6 +259,7 @@
   // consulta de rotina: se falhar, a tela fica como está até a próxima
   async function refresh() {
     clearTimeout(timer);
+    $("#resetAt").textContent = nextReset();
     try { if (!document.hidden) await loadOrders(); } catch (e) { console.warn(`Painel: ${e.message}`); }
     clearTimeout(timer);
     timer = setTimeout(refresh, REFRESH);
@@ -276,23 +267,28 @@
   document.addEventListener("visibilitychange", () => { if (!document.hidden && !$("#panel").hidden) refresh(); });
 
   async function start() {
+    const focus = document.activeElement !== document.body; // entrou pelo botão, que vai sair da tela
+    $("#gate").hidden = true;
     $("#state").innerHTML = "<p>Abrindo o painel…</p>";
     try {
       const catalog = await Catalog.load();
       if (!catalog.online) throw new Error("banco indisponível");
-      const { createClient } = await Live.library();
-      client ??= createClient(db.endereco, db.chave, { auth: { storageKey: "ateneu-panel", detectSessionInUrl: false } });
       books = catalog.books.map(b => ({ id: b.id, t: b.t, a: b.a, eds: b.eds, search: norm(`${b.t} ${b.a}`) }));
       await loadOrders();
       drawBooks(); route();
       $("#state").innerHTML = ""; $("#panel").hidden = false;
+      $("#resetAt").textContent = nextReset();
+      if (focus) $("#content").focus({ preventScroll: true });
       Live.watchEditions(updateEditions);
       timer = setTimeout(refresh, REFRESH);
     } catch (e) {
       console.warn(`Painel: ${e.message}`);
       $("#state").innerHTML = `${icon("quill")}<p>O painel não respondeu. Confira a internet e tente de novo.</p><button class="btn btn--gold" id="retry">Tentar de novo</button>`;
       $("#retry").addEventListener("click", start);
+      if (focus) $("#retry").focus();
     }
   }
-  start();
+  // na primeira vez, a pessoa escolhe entrar; depois, o painel abre direto
+  $("#enter").addEventListener("click", start);
+  Visitor.known() ? start() : $("#gate").hidden = false;
 })();

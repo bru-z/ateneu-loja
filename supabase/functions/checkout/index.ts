@@ -1,5 +1,5 @@
 // Chamada pela loja: abre, retoma ou cancela o pagamento de um pedido.
-import { closeOrder, DbError, rpc, siteUrl, stripe } from "../_shared/comum.ts";
+import { closeOrder, DbError, rpc, siteUrl, stripe, visitorOf } from "../_shared/comum.ts";
 
 const KINDS: Record<string, string> = { "brochura": "Brochura", "capa-dura": "Capa dura", "colecionador": "Colecionador" };
 
@@ -28,7 +28,7 @@ const openPayment = (order: Order) => {
     customer_email: "cliente@example.com",
     custom_text: {
       submit: {
-        message: "Demonstração: nada é cobrado. Cartão de teste: 4242 4242 4242 4242, validade futura e qualquer código. No Pix, use o CPF 000.000.000-00 e clique em Simular digitalização.",
+        message: "Demonstração: nada é cobrado. Não use dados reais. Cartão de teste: 4242 4242 4242 4242, validade futura e qualquer código. No Pix, use o CPF 000.000.000-00 e clique em Simular digitalização.",
       },
     },
     expires_at: Date.parse(order.expires_at) / 1000,
@@ -40,9 +40,10 @@ const openPayment = (order: Order) => {
 // O que é esperado (faltou estoque, pedido encerrado) volta como resposta comum; erro é só o que deu errado.
 type Answer = Promise<Record<string, unknown>>;
 
-async function create(code: string, items: unknown, delivery: unknown): Answer {
-  const order = await rpc("create_order", { p_code: code, p_items: items, p_delivery: delivery });
+async function create(code: string, items: unknown, delivery: unknown, visitor: string): Answer {
+  const order = await rpc("create_order", { p_code: code, p_items: items, p_delivery: delivery, p_visitor: visitor });
   if (order.missing) return { missing: order.missing };
+  if (order.busy) return { busy: order.busy };
   // vencido, mas a rotina ainda não passou: encerra agora, para os livros voltarem ao estoque
   const overdue = Date.parse(order.expires_at) < Date.now();
   const status = overdue && order.status === "pendente" ? await closeOrder(order.id, order.session) : order.status;
@@ -71,13 +72,14 @@ async function cancel(code: string): Answer {
   return { status: order?.status === "pendente" ? await closeOrder(order.id, order.session) : order?.status ?? null };
 }
 
+// para continuar ou cancelar basta o código do pedido, que só quem comprou tem
 const ACTIONS = new Map([["create", create], ["resume", resume], ["cancel", cancel]]);
 
 Deno.serve(async (req) => {
   const site = siteUrl();
   const headers = {
     "access-control-allow-origin": site,
-    "access-control-allow-headers": "content-type",
+    "access-control-allow-headers": "authorization, content-type",
     "vary": "origin",
     "cache-control": "no-store",
   };
@@ -89,7 +91,9 @@ Deno.serve(async (req) => {
     const { action, code, items, delivery } = await req.json().catch(() => ({}));
     const run = ACTIONS.get(action);
     if (!run || typeof code !== "string") return reply(400, { error: "invalid" });
-    return reply(200, await run(code, items, delivery));
+    const visitor = run === create ? await visitorOf(req) : "";
+    if (visitor === null) return reply(401, { error: "visitor" });
+    return reply(200, await run(code, items, delivery, visitor));
   } catch (e) {
     if (e instanceof DbError && e.code.startsWith("22")) return reply(400, { error: "invalid" });
     console.error("checkout:", (e as Error).message); // sem dados do comprador nem o código do pedido
