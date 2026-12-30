@@ -1,0 +1,16 @@
+# Chaves e configurações locais: nunca vão para o repositório
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Supabase no computador
+supabase/.temp/
+supabase/.branches/
+
+# Dependências e arquivos do sistema
+node_modules/
+.DS_Store
+Thumbs.db
+desktop.ini
