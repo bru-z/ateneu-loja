@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="pt-BR" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Painel da loja | Ateneu & Cia.</title>
+  <meta name="robots" content="noindex" />
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;500;600;700&family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;0,600;0,700;1,400;1,500;1,600&family=IM+Fell+English:ital@0;1&family=Pinyon+Script&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/style.css" />
+  <link rel="stylesheet" href="css/painel.css" />
+  <!-- aqui no alto para o tema escolhido valer antes de a página aparecer -->
+  <script src="js/config.js"></script>
+  <script src="js/comum.js"></script>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='10' fill='%231a120c'/%3E%3Ctext x='32' y='45' font-family='Georgia' font-size='38' text-anchor='middle' fill='%23c9a35a'%3EA%3C/text%3E%3C/svg%3E" />
+</head>
+<body class="panel">
+<a class="skip" href="#content">Ir direto para o conteúdo</a>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+    <symbol id="i-book" viewBox="0 0 24 24"><path d="M4 5.5C6.5 4 9.5 4 12 6c2.5-2 5.5-2 8-.5V19c-2.5-1.5-5.5-1.5-8 .5-2.5-2-5.5-2-8-.5z"/><path d="M12 6v13.5"/></symbol>
+    <symbol id="i-bag" viewBox="0 0 24 24"><path d="M5 8h14l-1 12.5H6z"/><path d="M9 8V6.5a3 3 0 0 1 6 0V8"/></symbol>
+    <symbol id="i-quill" viewBox="0 0 24 24"><path d="M20 3C13 4 8 9 6 16l-2 5M6 16c5-1 9-4 11-8M9.5 12.5H14"/></symbol>
+  </defs>
+</svg>
+
+<header class="panel__top">
+  <a href="index.html" class="logo" aria-label="Ateneu & Cia., voltar à loja">
+    <span class="logo__mono">A</span>
+    <span class="logo__txt"><span>Ateneu <em>&amp; Cia.</em></span><small>Painel da loja</small></span>
+  </a>
+  <a class="btn btn--ghost btn--sm" href="index.html">Ver a loja</a>
+</header>
+
+<main class="panel__main" id="content" tabindex="-1">
+  <h1>Painel da loja</h1>
+  <p class="panel__lead">É por aqui que a equipe da livraria cuida dos pedidos e do estoque. <strong>Demonstração:</strong> a loja é fictícia, e você pode mexer à vontade.</p>
+
+  <div class="panel__state" id="state" role="status">
+    <p>Abrindo o painel…</p>
+  </div>
+
+  <div id="panel" hidden>
+    <section class="cards" aria-label="Resumo">
+      <div class="card"><span>Vendas de hoje</span><b id="sales"></b><small id="salesCount"></small></div>
+      <a class="card" href="#pedidos" data-show="pago"><span>A separar</span><b id="toPrepare"></b><small id="toPrepareText"></small></a>
+      <a class="card" href="#estoque" data-show="low"><span>Acabando</span><b id="low"></b><small>edições com até 3 unidades</small></a>
+    </section>
+
+    <nav class="tabs panel__tabs" aria-label="Partes do painel">
+      <a class="tab" href="#pedidos">Pedidos</a>
+      <a class="tab" href="#estoque">Estoque e preços</a>
+    </nav>
+
+    <section id="orders" aria-label="Pedidos">
+      <div class="chips panel__chips" id="orderFilters"></div>
+      <ul class="orders" id="orderList"></ul>
+    </section>
+
+    <section id="stock" aria-label="Estoque e preços" hidden>
+      <label class="search"><svg class="ic"><use href="#i-search"/></svg><input type="search" id="find" placeholder="Título ou autor" aria-label="Buscar livro por título ou autor" autocomplete="off" /></label>
+      <div class="chips panel__chips" id="stockFilters"></div>
+      <p class="panel__count" id="stockCount" role="status"></p>
+      <ul class="books" id="bookList"></ul>
+      <button class="btn btn--ghost panel__more" id="more">Mostrar mais livros</button>
+    </section>
+  </div>
+</main>
+
+<dialog class="editor" id="editor" aria-labelledby="edTitle">
+  <button class="icon-btn editor__close" id="edClose" aria-label="Fechar"><svg class="ic"><use href="#i-close"/></svg></button>
+  <h2 id="edTitle"></h2>
+  <p class="editor__kind" id="edKind"></p>
+  <form id="edForm" novalidate>
+    <div class="editor__field">
+      <label for="edDelta">Entraram ou saíram</label>
+      <div class="stepper">
+        <button type="button" class="icon-btn" data-step="-1" aria-label="Tirar um"><svg class="ic"><use href="#i-minus"/></svg></button>
+        <input id="edDelta" type="text" inputmode="numeric" autocomplete="off" aria-describedby="edResult" />
+        <button type="button" class="icon-btn" data-step="1" aria-label="Somar um"><svg class="ic"><use href="#i-plus"/></svg></button>
+      </div>
+      <p id="edResult" role="status"></p>
+    </div>
+    <div class="editor__field">
+      <label for="edPrice">Preço (R$)</label>
+      <input id="edPrice" type="text" inputmode="decimal" autocomplete="off" aria-describedby="edPriceHelp" />
+      <p id="edPriceHelp">De R$ 10 a R$ 500</p>
+    </div>
+    <p class="notice" id="edError" role="alert" hidden></p>
+    <button class="btn btn--gold" id="edSave">Salvar</button>
+  </form>
+  <h3>Últimas mudanças no estoque</h3>
+  <ol class="moves" id="edMoves"></ol>
+</dialog>
+
+<p class="footer__legal panel__legal"><strong>Projeto-conceito.</strong> A Ateneu &amp; Cia. é uma livraria fictícia. Pedidos, preços e pagamentos são de teste.</p>
+<div class="toasts" id="toasts" aria-live="polite"></div>
+
+<script src="js/data.js"></script>
+<script src="js/catalogo.js"></script>
+<script src="js/ao-vivo.js"></script>
+<script src="js/painel.js"></script>
+</body>
+</html>

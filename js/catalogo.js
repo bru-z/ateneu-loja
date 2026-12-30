@@ -35,6 +35,12 @@ const Catalog = (() => {
     eds: EDITIONS.flatMap(({ k, n, d }) => r.editions.filter(e => e.kind === k).map(e => ({ k, n, d, price: e.price_cents, stock: e.stock })))
   });
 
+  // só preço e estoque: { book_id, kind, price_cents, stock } de cada edição
+  async function editions() {
+    const rows = await read("books?select=id,editions!inner(kind,price_cents,stock)");
+    return rows.flatMap(b => b.editions.map(e => ({ book_id: b.id, ...e })));
+  }
+
   /* ---------------- Plano B ---------------- */
   // stock: null quer dizer "não se sabe": o livro pode ser pedido, e a loja confirma na conversa
   const local = () => ({
@@ -76,5 +82,5 @@ const Catalog = (() => {
     }
   }
 
-  return { load, norm };
+  return { load, editions, norm };
 })();

@@ -9,9 +9,11 @@
     "seed": { "enabled": true, "sql_paths": ["./seed.sql"] }
   },
 
+  // O painel usa uma entrada anônima, sem senha. Cadastro por e-mail fica fechado.
+  "auth": { "enabled": true, "enable_anonymous_sign_ins": true, "email": { "enabled": false } },
+  "realtime": { "enabled": true },
+
   // Partes ainda sem uso: desligadas para o banco abrir mais rápido e pesar menos.
-  "auth": { "enabled": false },
-  "realtime": { "enabled": false },
   "storage": { "enabled": false },
   "studio": { "enabled": false },
   "local_smtp": { "enabled": false },

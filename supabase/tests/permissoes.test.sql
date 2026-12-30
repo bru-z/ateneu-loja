@@ -2,7 +2,7 @@
 -- Tudo aqui roda em uma transação desfeita no fim: os dados não mudam.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(38);
+select plan(40);
 
 /* ---------------- Dados iniciais ---------------- */
 select is((select count(*) from public.books), 343::bigint, 'são 343 livros');
@@ -27,8 +27,12 @@ select is_empty($$
   where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p', 'v', 'm') and has_table_privilege(r.role, c.oid, p.priv) $$,
   'ninguém altera tabelas direto, nem com a chave secreta');
 
-select is((select string_agg(r.role || ': ' || p.proname, ', ') from pg_proc p, unnest(array['anon', 'authenticated']) r(role)
-  where p.pronamespace = 'public'::regnamespace and has_function_privilege(r.role, p.oid, 'EXECUTE')), 'anon: get_order', 'das funções do banco, o visitante só chama a que mostra o pedido dele');
+select is((select string_agg(p.proname, ', ' order by p.proname) from pg_proc p
+  where p.pronamespace = 'public'::regnamespace and has_function_privilege('anon', p.oid, 'EXECUTE')), 'get_order', 'das funções do banco, o visitante só chama a que mostra o pedido dele');
+select is((select string_agg(p.proname, ', ' order by p.proname) from pg_proc p
+  where p.pronamespace = 'public'::regnamespace and has_function_privilege('authenticated', p.oid, 'EXECUTE')),
+  'panel_edit_edition, panel_edition_history, panel_move_order, panel_orders', 'quem entrou só chama as do painel');
+select is((select string_agg(tablename, ', ') from pg_publication_tables where pubname = 'supabase_realtime'), 'editions', 'ao vivo, só saem as edições');
 select ok(not has_schema_privilege('anon', 'private', 'usage') and not has_schema_privilege('authenticated', 'private', 'usage') and not has_schema_privilege('service_role', 'private', 'usage'),
   'as peças internas ficam fechadas para todos');
 

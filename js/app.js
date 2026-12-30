@@ -4,7 +4,7 @@
 (async () => {
   "use strict";
 
-  const { $, $$, brl, esc, icon, sumsHTML, store, tabStore, shop } = Comum;
+  const { $, $$, brl, esc, icon, sumsHTML, stockLabel, toast, keepFocus, store, tabStore, shop } = Comum;
   const { norm } = Catalog;
   setTimeout(() => $("#preloader").classList.add("done"), 6000); // segurança: a abertura sai mesmo se algo falhar
   const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -21,7 +21,8 @@
   const byId = id => shelf.get(id);
   const editionOf = i => byId(i.id)?.eds.find(e => e.k === i.ed); // i: item da sacola
   // o que está reservado em um pedido ainda não pago desta pessoa continua disponível para ela
-  if (online) reserved.map(r => [editionOf({ id: r.book, ed: r.ed }), r.qty]).forEach(([e, qty]) => { if (e) e.stock += qty; });
+  const mine = new Map(online ? reserved.map(r => [editionOf({ id: r.book, ed: r.ed }), r.qty]).filter(([e]) => e) : []);
+  mine.forEach((qty, e) => { e.stock += qty; });
   const works = n => `${n} ${n === 1 ? "obra" : "obras"}`;
   const SOLD_OUT = `<span class="sold-out">Esgotado</span>`;
 
@@ -280,12 +281,17 @@
     $("#featuredArt").innerHTML = cover(b);
     $("#featuredTitle").textContent = b.t;
     $("#featuredAuthor").textContent = `${b.a} · ${yearLabel(b.y)}`;
-    $("#featuredPrice").textContent = brl(b.price);
-    if (b.stock) $("#featuredAdd").addEventListener("click", e => addToCart(b.id, b.main.k, e.currentTarget));
-    else $("#featuredAdd").outerHTML = SOLD_OUT;
+    drawFeatured();
+    $("#featuredAdd").addEventListener("click", e => addToCart(b.id, b.main.k, e.currentTarget));
     $("#featuredMore").addEventListener("click", () => openBook(b.id));
     dragBook();
   })();
+  function drawFeatured() {
+    const b = byId("o-morro-dos-ventos-uivantes");
+    $("#featuredPrice").textContent = brl(b.price);
+    $("#featuredAdd").hidden = !b.stock;
+    $("#featuredSoldOut").hidden = b.stock;
+  }
   function dragBook() {
     const art = $("#featuredArt"), bk = art.querySelector(".book3d");
     let rx = 6, ry = -24, drag = false, sx = 0, sy = 0, bx = 0, by = 0;
@@ -354,9 +360,12 @@
 
   // sem brochura em estoque, o preço e o botão são os da próxima edição: o cartão precisa dizer qual
   const mainLabel = b => b.stock && b.main.k !== EDITIONS[0].k ? `<small>${b.main.n}</small>` : "";
+  const cardName = b => `${b.t}, de ${b.a}${b.stock ? "" : ", esgotado"}`;
+  const cardFoot = b => `<span class="price">${brl(b.price)}${mainLabel(b)}</span>
+          ${b.stock ? `<button class="add-mini" data-add="${b.id}">${icon("plus")} Sacola</button>` : SOLD_OUT}`;
   function cardHTML(b, k) {
     const badge = b.best ? "Mais vendido" : b.y < 1500 ? "Medieval" : b.p >= 900 ? "Edição integral" : "";
-    return `<article class="bcard" data-id="${b.id}" style="--k:${k}" tabindex="0" aria-label="${esc(b.t)}, de ${esc(b.a)}${b.stock ? "" : ", esgotado"}">
+    return `<article class="bcard" data-id="${b.id}" style="--k:${k}" tabindex="0" aria-label="${esc(cardName(b))}">
       <div class="bcard__cover">
         ${badge ? `<span class="bcard__badge">${badge}</span>` : ""}
         <button class="bcard__wish ${wish.has(b.id) ? "on" : ""}" data-wish="${b.id}" aria-label="Favoritar">${icon("heart")}</button>
@@ -366,10 +375,7 @@
         <p class="bcard__meta">${yearLabel(b.y)} · ${esc(b.o)}</p>
         <h3 class="bcard__title">${esc(b.t)}</h3>
         <p class="bcard__author">${esc(b.a)}</p>
-        <div class="bcard__foot">
-          <span class="price">${brl(b.price)}${mainLabel(b)}</span>
-          ${b.stock ? `<button class="add-mini" data-add="${b.id}">${icon("plus")} Sacola</button>` : SOLD_OUT}
-        </div>
+        <div class="bcard__foot">${cardFoot(b)}</div>
       </div>
     </article>`;
   }
@@ -575,12 +581,26 @@
 
   /* ---------------- Modal do livro ---------------- */
   const modal = $("#modal");
-  // sem o banco, a quantidade é desconhecida (null) e nada é mostrado
-  const stockLabel = ({ stock: n }) => n === null ? "" :
-    `<small class="edition__stock ${n && n <= 3 ? "is-low" : ""}">${n === 0 ? "Esgotado" : n === 1 ? "Última unidade" : n <= 3 ? `Restam ${n}` : `${n} em estoque`}</small>`;
+  let shownBook = null; // o livro da ficha
+  // edições, preço e botões. chosen: a edição marcada
+  function drawOffer(b, chosen = b.main) {
+    if (chosen.stock === 0) chosen = b.main;
+    $("#mOffer").innerHTML = `${b.stock ? `<div class="editions" role="radiogroup" aria-label="Edição">
+          ${b.eds.map(e => `<label class="edition"><input type="radio" name="ed" value="${e.k}" ${e === chosen ? "checked" : ""} ${e.stock === 0 ? "disabled" : ""}/><b>${e.n}</b><small>${e.d ? `${e.d} · ` : ""}${brl(e.price)}</small>${stockLabel(e.stock)}</label>`).join("")}
+        </div>` : ""}
+        <div class="mb__buy">
+          <span class="price price--big" id="mPrice">${brl(chosen.price)}</span>
+          ${b.stock ? `<button class="btn btn--gold" id="mAdd">${icon("bag")} Adicionar à sacola</button>` : SOLD_OUT}
+          <button class="wish-toggle ${wish.has(b.id) ? "on" : ""}" id="mWish" aria-label="Favoritar">${icon("heart")}</button>
+        </div>`;
+    $$("input[name=ed]", modal).forEach(r => r.addEventListener("change", () => { $("#mPrice").textContent = brl(editionOf({ id: b.id, ed: r.value }).price); }));
+    if (b.stock) $("#mAdd").addEventListener("click", e => addToCart(b.id, $("input[name=ed]:checked", modal).value, e.currentTarget));
+    $("#mWish").addEventListener("click", e => { toggleWish(b.id); e.currentTarget.classList.toggle("on", wish.has(b.id)); });
+  }
   function openBook(id) {
     const b = byId(id);
     if (!b) return;
+    shownBook = b;
     const similar = BOOKS.filter(x => x.id !== b.id)
       .map(x => ({ x, s: x.g.filter(g => b.g.includes(g)).length * 2 + (x.o === b.o ? 1 : 0) + (x.era === b.era ? 1 : 0) + Math.random() }))
       .sort((p, q) => q.s - p.s).slice(0, 5).map(p => p.x);
@@ -600,23 +620,14 @@
           <div><dt>Páginas</dt><dd>${b.p}</dd></div>
         </dl>
         <p class="mb__syn">${esc(b.s)}</p>
-        ${b.stock ? `<div class="editions" role="radiogroup" aria-label="Edição">
-          ${b.eds.map(e => `<label class="edition"><input type="radio" name="ed" value="${e.k}" ${e === b.main ? "checked" : ""} ${e.stock === 0 ? "disabled" : ""}/><b>${e.n}</b><small>${e.d ? `${e.d} · ` : ""}${brl(e.price)}</small>${stockLabel(e)}</label>`).join("")}
-        </div>` : ""}
-        <div class="mb__buy">
-          <span class="price price--big" id="mPrice">${brl(b.price)}</span>
-          ${b.stock ? `<button class="btn btn--gold" id="mAdd">${icon("bag")} Adicionar à sacola</button>` : SOLD_OUT}
-          <button class="wish-toggle ${wish.has(b.id) ? "on" : ""}" id="mWish" aria-label="Favoritar">${icon("heart")}</button>
-        </div>
+        <div class="mb__offer" id="mOffer"></div>
       </div>
       <div class="mb__similar">
         <h4>Leitores desta obra também levaram</h4>
         <div class="sim-grid">${similar.map(s => `<div class="sim" ${opens(s)} data-open="${s.id}">${cover(s)}<p>${esc(s.t)}<br><small>${esc(s.a)}</small></p></div>`).join("")}</div>
       </div>
     </div>`;
-    $$("input[name=ed]", modal).forEach(r => r.addEventListener("change", () => { $("#mPrice").textContent = brl(editionOf({ id: b.id, ed: r.value }).price); }));
-    if (b.stock) $("#mAdd").addEventListener("click", e => addToCart(b.id, $("input[name=ed]:checked", modal).value, e.currentTarget));
-    $("#mWish").addEventListener("click", e => { toggleWish(b.id); e.currentTarget.classList.toggle("on", wish.has(b.id)); });
+    drawOffer(b);
     $$("[data-open]", modal).forEach(s => s.addEventListener("click", () => { $(".modal__panel").scrollTop = 0; openBook(s.dataset.open); }));
     // a ficha pode ter sido aberta pela sacola: fecha as duas para mostrar os livros
     const showOnly = (filter, value) => { closeModal(); closeDrawer(); resetFilters(false); state[filter] = value; applyAndScroll(); };
@@ -791,6 +802,7 @@
     try {
       const res = await Checkout.start(buying().map(i => ({ book: i.id, ed: i.ed, qty: qtyOf(i) })), order.way);
       if (res.missing) {
+        mine.clear(); // o pedido anterior, se havia um, foi cancelado
         res.missing.forEach(m => { const e = editionOf({ id: m.book, ed: m.ed }); if (e) e.stock = m.left; });
         notice = "O estoque mudou enquanto você escolhia. Confira a sua sacola antes de continuar.";
         updateCounts(); render();
@@ -922,16 +934,37 @@
   $("#wishBtn").addEventListener("click", () => openDrawer("wish"));
   $$("[data-dclose]", drawer).forEach(el => el.addEventListener("click", closeDrawer));
 
-  /* ---------------- Toasts ---------------- */
-  function toast(msg, ic = "book") {
-    const box = $("#toasts");
-    const t = document.createElement("div");
-    t.className = "toast";
-    t.innerHTML = `${icon(ic)}<span>${esc(msg)}</span>`;
-    box.appendChild(t);
-    while (box.children.length > 3) box.firstChild.remove();
-    setTimeout(() => { t.classList.add("out"); setTimeout(() => t.remove(), 400); }, 2600);
+  /* ---------------- Atualização ao vivo ---------------- */
+  function updateEditions(rows) {
+    if (leaving) return; // o que muda agora é a reserva desta própria compra
+    const changed = new Set();
+    rows.forEach(r => {
+      const e = editionOf({ id: r.book_id, ed: r.kind }), stock = r.stock + (mine.get(e) || 0);
+      if (!e || (e.stock === stock && e.price === r.price_cents)) return;
+      e.stock = stock; e.price = r.price_cents;
+      changed.add(byId(r.book_id));
+    });
+    if (!changed.size) return;
+    keepFocus(() => {
+      changed.forEach(b => {
+        const card = $(`#grid .bcard[data-id="${b.id}"]`);
+        if (card) {
+          $(".bcard__foot", card).innerHTML = cardFoot(b);
+          card.setAttribute("aria-label", cardName(b));
+          card.classList.add("is-updated"); setTimeout(() => card.classList.remove("is-updated"), 1600);
+        }
+        if (b === shownBook && modal.classList.contains("open")) {
+          const marked = $("input[name=ed]:checked", modal)?.value;
+          drawOffer(b, b.eds.find(e => e.k === marked));
+        }
+      });
+      if (featuredSection.isConnected) drawFeatured();
+      updateCounts();
+      // na etapa do WhatsApp a pessoa pode estar escrevendo a observação
+      if (drawer.classList.contains("open") && step !== "sent" && !(step === "order" && payDown)) renderDrawer();
+    });
   }
+  if (online) (window.requestIdleCallback || setTimeout)(() => Live.watchEditions(updateEditions));
 
   /* ---------------- Menu mobile ---------------- */
   const mm = $("#mobileMenu");
