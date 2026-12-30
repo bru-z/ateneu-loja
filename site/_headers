@@ -1,0 +1,10 @@
+# Regras que o Cloudflare Pages manda junto com cada página.
+# O navegador só aceita código do próprio site e do Turnstile, e só conversa com o banco da loja.
+# Ao trocar o projeto do Supabase em js/config.js, troque também aqui.
+/*
+  Content-Security-Policy: default-src 'none'; script-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; connect-src 'self' https://oulvkqtveiovteinnueo.supabase.co wss://oulvkqtveiovteinnueo.supabase.co; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'
+  Permissions-Policy: camera=(), microphone=(), geolocation=()
+
+# a versão está no nome do arquivo: pode ficar guardado
+/js/vendor/*
+  Cache-Control: public, max-age=31536000, immutable

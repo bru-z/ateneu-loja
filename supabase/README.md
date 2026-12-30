@@ -4,7 +4,7 @@
 |---|---|
 | `migrations/` | Tabelas, regras e permissões, na ordem em que foram criadas |
 | `seed.sql` | Os 343 livros, com preço e estoque de cada edição. É gerado, não edite à mão |
-| `gerar-dados.mjs` | Escreve o `seed.sql` a partir de `js/data.js` |
+| `gerar-dados.mjs` | Escreve o `seed.sql` a partir de `site/js/data.js` |
 | `functions/checkout` | Reserva os livros e abre, retoma ou cancela o pagamento no Stripe |
 | `functions/stripe-webhook` | Recebe os avisos do Stripe e confirma ou cancela o pedido |
 | `functions/expire-orders` | Encerra os pedidos vencidos que ficaram sem aviso |
@@ -26,7 +26,7 @@ A loja não pede nome, endereço nem e-mail. Cada pedido é aberto por um códig
 
 ## O painel
 
-`painel.html` mostra os pedidos e muda estoque e preço. Ele não lê nem altera tabelas: só chama quatro funções do banco.
+`site/painel.html` mostra os pedidos e muda estoque e preço. Ele não lê nem altera tabelas: só chama quatro funções do banco.
 
 | Função | O que faz |
 |---|---|
@@ -50,7 +50,7 @@ Qualquer pessoa pode comprar e mexer no painel. Estes são os limites, todos con
 | Pedidos por visitante | 10 até a próxima limpeza |
 | Mudanças no painel | 15 por minuto e 60 por hora para cada visitante; 400 por hora somando todos |
 
-- **Entrada:** na primeira compra, ou ao abrir o painel, o visitante recebe uma entrada anônima do Supabase (`js/visita.js`). Antes dela, o Turnstile, da Cloudflare, confere se é uma pessoa. Quem só olha a loja não passa por isso.
+- **Entrada:** na primeira compra, ou ao abrir o painel, o visitante recebe uma entrada anônima do Supabase (`site/js/visita.js`). Antes dela, o Turnstile, da Cloudflare, confere se é uma pessoa. Quem só olha a loja não passa por isso.
 - **Volta ao início:** a cada hora cheia, `private.reset_demo` devolve preços e estoque aos valores de `private.start_editions` e recria os pedidos de exemplo. Ficam os pedidos à espera de pagamento e os dos últimos 30 minutos, com os livros deles fora do estoque.
 - **Limpeza:** entradas anônimas com mais de um dia são apagadas na mesma rotina.
 
@@ -66,7 +66,7 @@ Ficam só no painel do Supabase, em **Edge Functions > Secrets**. Nunca no códi
 | `STRIPE_WEBHOOK_SECRET` | Segredo do endereço que recebe os avisos (`whsec_…`) |
 | `SITE_URL` | Endereço do site. Só ele pode iniciar pagamentos |
 
-A chave secreta do Turnstile fica em outro lugar do mesmo painel: **Authentication > Attack Protection**. A chave do site (`sitekey`) é pública e vai em `js/config.js`.
+A chave secreta do Turnstile fica em outro lugar do mesmo painel: **Authentication > Attack Protection**. A chave do site (`sitekey`) é pública e vai em `site/js/config.js`. No Turnstile, cada endereço em que o site abre precisa estar na lista de *hostnames*.
 
 No projeto da internet, em **Authentication > Sign In / Providers**, a entrada anônima precisa estar ligada, e o cadastro por e-mail, desligado.
 
@@ -78,16 +78,31 @@ Precisa do Docker aberto e do Node instalado. Na pasta do projeto:
 npx supabase start            liga o banco local
 npx supabase test db          roda os testes
 npx supabase db reset         recria o banco do zero
-node supabase/gerar-dados.mjs refaz o seed.sql, se js/data.js mudar
+node supabase/gerar-dados.mjs refaz o seed.sql, se site/js/data.js mudar
 npx supabase stop             desliga
 ```
 
-Nada disso toca no banco da internet. O Turnstile daqui usa uma chave de teste da Cloudflare, que aprova sempre: em `js/config.js`, use a chave de site `1x00000000000000000000AA`, sem registrar a troca em um commit. Se for rodar as funções aqui, use chaves inventadas: o Supabase CLI grava as que recebe em `supabase/.temp`.
+Nada disso toca no banco da internet. O Turnstile daqui usa uma chave de teste da Cloudflare, que aprova sempre: em `site/js/config.js`, use a chave de site `1x00000000000000000000AA`, sem registrar a troca em um commit. Se for rodar as funções aqui, use chaves inventadas: o Supabase CLI grava as que recebe em `supabase/.temp`.
 
-Para abrir a loja com pagamento, use um servidor local (abrir o `index.html` direto não funciona, porque o endereço precisa ser o de `SITE_URL`):
+Para abrir a loja, use um servidor local. Abrir o `index.html` direto não funciona:
 
 ```
-python -m http.server 4173 --bind localhost
+python -m http.server 4173 --bind localhost --directory site
 ```
 
-Depois, abra http://localhost:4173.
+Depois, abra http://localhost:4173. O pagamento só começa no endereço que está em `SITE_URL`. Se ele for o do site publicado, a compra feita no seu computador segue pelo WhatsApp.
+
+## Publicar
+
+O Cloudflare Pages acompanha a branch `main` e põe no ar só a pasta `site/`, sem etapa de montagem.
+
+| Ajuste no Cloudflare Pages | Valor |
+|---|---|
+| Production branch | `main` |
+| Framework preset | None |
+| Build command | vazio |
+| Build output directory | `site` |
+
+- `site/_headers` traz as regras de segurança do navegador: o site só carrega código dele mesmo e do Turnstile e só conversa com o banco da loja. **Ao trocar de projeto no Supabase, troque o endereço ali também.**
+- O Cloudflare encurta os endereços: `/painel.html` abre como `/painel`. Os dois funcionam.
+- Se o endereço do site mudar, atualize `SITE_URL` no Supabase, a lista de *hostnames* no Turnstile e as linhas `og:url` e `og:image` do `site/index.html`.

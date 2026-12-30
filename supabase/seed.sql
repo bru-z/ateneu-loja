@@ -1,4 +1,4 @@
--- Gerado por supabase/gerar-dados.mjs a partir de js/data.js. Não edite à mão.
+-- Gerado por supabase/gerar-dados.mjs a partir de site/js/data.js. Não edite à mão.
 begin;
 
 insert into public.settings (shipping_cents, free_shipping_cents) values (1990, 20000);

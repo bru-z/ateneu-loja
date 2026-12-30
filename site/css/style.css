@@ -899,6 +899,8 @@ p { margin: 0; }
 .flourish--footer { margin: 50px auto 14px; }
 .footer__legal { font-size: .9rem; color: var(--muted); font-style: italic; max-width: 46em; margin-inline: auto; text-wrap: balance; }
 .footer__legal strong { color: var(--text-2); font-style: normal; }
+.footer__legal a { color: var(--text-2); text-decoration: underline; text-underline-offset: 3px; }
+.footer__legal a:hover { color: var(--gold-ink); }
 
 /* ---------- Modal ---------- */
 .modal, .drawer, .mobile-menu { position: fixed; inset: 0; z-index: 300; visibility: hidden; pointer-events: none; }

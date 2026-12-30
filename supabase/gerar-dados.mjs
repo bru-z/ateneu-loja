@@ -1,9 +1,9 @@
-// Escreve supabase/seed.sql com os livros de js/data.js.
+// Escreve supabase/seed.sql com os livros de site/js/data.js.
 // Uso, na pasta do projeto: node supabase/gerar-dados.mjs
 // O resultado é sempre o mesmo: o estoque de cada edição sai do código do livro, e não de sorteio.
 import { readFileSync, writeFileSync } from "node:fs";
 
-const data = readFileSync(new URL("../js/data.js", import.meta.url), "utf8");
+const data = readFileSync(new URL("../site/js/data.js", import.meta.url), "utf8");
 const { LOCAL_BOOKS, BEST, EDITIONS } = new Function(`${data}; return { LOCAL_BOOKS, BEST, EDITIONS };`)();
 
 const hash = s => { let h = 2166136261; for (const c of s) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); } h ^= h >>> 15; return h >>> 0; };
@@ -28,7 +28,7 @@ const books = LOCAL_BOOKS.map((b, i) =>
 const editions = LOCAL_BOOKS.flatMap(b => EDITIONS.map(e =>
   `(${text(b.id)}, ${text(e.k)}, ${Math.round((b.price + e.add) * 100)}, ${stock(b.id, e.k)})`));
 
-writeFileSync(new URL("seed.sql", import.meta.url), `-- Gerado por supabase/gerar-dados.mjs a partir de js/data.js. Não edite à mão.
+writeFileSync(new URL("seed.sql", import.meta.url), `-- Gerado por supabase/gerar-dados.mjs a partir de site/js/data.js. Não edite à mão.
 begin;
 
 insert into public.settings (shipping_cents, free_shipping_cents) values (1990, 20000);
