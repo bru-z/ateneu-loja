@@ -11,7 +11,9 @@
   const params = new URLSearchParams(location.search);
   let confirming = params.has("pago"); // voltou do Stripe com o pagamento feito
   let processing = params.has("andamento"); // o Stripe avisou que o pagamento começou e ainda não terminou
-  const priceChanged = params.has("conferir");
+  let priceChanged = params.has("conferir");
+  let current; // o pedido que está na tela: os botões agem só sobre ele
+  let moved = false; // a pessoa clicou em um botão, mas outra aba já tinha feito outro pedido
   const POLL = 2500, POLL_FOR = 60000;
 
   const editionName = kind => EDITIONS.find(e => e.k === kind)?.n ?? kind;
@@ -32,7 +34,7 @@
         if (confirming) return ["clock", "Confirmando o pagamento…", "Costuma levar poucos segundos.", []];
         if (processing) return ["clock", "Pagamento em andamento", "Por enquanto, não dá para pagar de novo nem cancelar. Esta página muda sozinha quando a confirmação chegar.", ["shop"]];
         if (new Date(o.expires_at) < new Date()) return ["clock", "O prazo para pagar terminou", "Nada foi cobrado, e os livros já vão voltar para a estante. Sua sacola continua guardada.", ["shop"]];
-        return ["clock", "Falta o pagamento", `${priceChanged ? "Os preços mudaram enquanto você escolhia: confira o novo total. " : ""}Seus livros estão reservados até as ${time(o.expires_at)}.`, ["pay", "shop", "cancel"]];
+        return ["clock", "Falta o pagamento", `${moved ? "Este é o seu pedido mais recente, feito em outra aba. " : ""}${priceChanged ? "Os preços mudaram enquanto você escolhia: confira o novo total. " : ""}Seus livros estão reservados até as ${time(o.expires_at)}.`, ["pay", "shop", "cancel"]];
       case "pago": return ["check", "Pagamento confirmado", pickup ? "Obrigado! A livraria já vai separar os seus livros." : "Obrigado! A livraria já vai preparar a sua entrega.", ["shop", "panel"]];
       case "separado": return ["book", pickup ? "Pronto para retirar" : "Pedido separado", pickup ? "Seus livros esperam por você na livraria." : "Seus livros já saíram da estante e logo seguem viagem.", ["shop", "panel"]];
       case "enviado": return ["book", pickup ? "Pedido retirado" : "Pedido a caminho", "Boa leitura!", ["shop", "panel"]];
@@ -71,7 +73,10 @@
       if (confirming && Date.now() - since < POLL_FOR) { setTimeout(load, POLL); return; }
       return show(["quill", "Não foi possível abrir o pedido", "Confira a internet e tente de novo. O que você já fez está guardado.", ["again", "shop"]]);
     }
-    if (order?.status !== "pendente") confirming = false;
+    // o que a página sabia era do pedido anterior
+    if (current && order?.code !== current.code) processing = priceChanged = false;
+    current = order;
+    if (order?.status !== "pendente") confirming = processing = moved = false;
     if (!order) return show(Checkout.exists()
       ? ["book", "Este pedido já saiu da demonstração", "A cada hora, a loja volta ao início e os pedidos antigos são apagados.", ["shop"]]
       : ["book", "Nenhum pedido por aqui", "O último pedido aparece só no navegador em que foi feito.", ["shop"]]);
@@ -91,9 +96,10 @@
     actions.inert = true;
     try {
       if (action === "resume" || action === "cancel") {
-        const { url, status } = await Checkout[action]();
-        if (url) { location.href = url; return; }
-        processing = status === "pendente";
+        const res = await Checkout[action](current);
+        if (res.url) { location.href = res.url; return; }
+        processing = res.status === "pendente";
+        moved = !!res.moved; // nada foi feito com o pedido novo: a página mostra qual é e espera outro clique
       }
       await load();
     } catch (err) {
