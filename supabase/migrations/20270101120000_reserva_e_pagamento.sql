@@ -40,9 +40,10 @@ end $$;
 grant execute on function public.set_order_session(uuid, text), public.cancel_unopened_order(uuid) to service_role;
 
 /* ---------------- Um pedido por vez ---------------- */
--- Códigos cancelados antes de o pedido chegar: a internet pode atrasar o pedido e não o cancelamento.
+-- Códigos que não valem mais, embora não haja pedido com eles: ou o cancelamento chegou antes do pedido, que a internet atrasou,
+-- ou o pedido foi apagado na volta ao início. status é como terminou, e at, a última vez em que a loja disse isso a um navegador.
 -- Como em orders, só o hash. A volta ao início apaga os antigos.
-create table private.refused_codes (code_hash bytea primary key, at timestamptz not null default now());
+create table private.refused_codes (code_hash bytea primary key, status text not null default 'cancelado', at timestamptz not null default now());
 
 -- O pedido que vai ser cancelado. Se ele ainda não chegou, o código é recusado: quando chegar, já entra cancelado.
 -- Assim, depois de cancelar, a loja sabe que aquele código não reserva mais nada.
@@ -55,17 +56,19 @@ begin
   perform pg_advisory_xact_lock(hashtextextended(p_code, 0)); -- a mesma trava de create_order: um espera o outro terminar
   return query select o.id, o.status, o.stripe_session from public.orders o where o.code_hash = private.hash_code(p_code);
   if found then return; end if;
+  return query update private.refused_codes r set at = now() where r.code_hash = private.hash_code(p_code) returning null::uuid, r.status, null::text;
+  if found then return; end if;
   -- ninguém precisa de entrada para cancelar: o limite impede encher o banco com códigos inventados
   if (select count(*) from private.refused_codes) >= 1000 then
     raise exception 'muitos códigos recusados' using errcode = '54000';
   end if;
-  insert into private.refused_codes values (private.hash_code(p_code)) on conflict do nothing;
+  insert into private.refused_codes values (private.hash_code(p_code));
   return query select null::uuid, 'cancelado', null::text;
 end $$;
 grant execute on function public.get_order_to_cancel(text) to service_role;
 
 -- Igual à anterior, com mais duas respostas:
--- { "status": "cancelado" }: o código foi cancelado antes de o pedido chegar
+-- { "status": "cancelado" } ou outra situação, sem o resto: o código não vale mais (private.refused_codes)
 -- { "other": true }: o código já é de um pedido em aberto com outra sacola ou outra entrega, feito em outra aba
 create or replace function public.create_order(p_code text, p_items jsonb, p_delivery text, p_visitor uuid) returns jsonb
 language plpgsql security definer set search_path = '' as $$
@@ -77,6 +80,7 @@ declare
   v_subtotal integer;
   v_limit integer := (select max_per_item from public.settings);
   v_open integer; v_mine_open integer; v_mine integer;
+  v_ended text;
 begin
   if p_code !~ '^[0-9a-f]{32}$' or p_delivery not in ('entrega', 'retirada')
     or jsonb_typeof(p_items) <> 'array' or jsonb_array_length(p_items) not between 1 and 30
@@ -89,9 +93,8 @@ begin
   select * into o from public.orders where code_hash = private.hash_code(p_code);
 
   if not found then
-    if exists (select from private.refused_codes where code_hash = private.hash_code(p_code)) then
-      return '{"status": "cancelado"}';
-    end if;
+    update private.refused_codes set at = now() where code_hash = private.hash_code(p_code) returning status into v_ended;
+    if found then return jsonb_build_object('status', v_ended); end if;
     -- um pedido novo por vez: sem isso, vários ao mesmo tempo passariam juntos pela contagem
     perform pg_advisory_xact_lock(hashtextextended('limite de pedidos', 0));
     select count(*) filter (where status = 'pendente'),
@@ -186,15 +189,21 @@ update public.orders o set held_since = o.created_at
   where exists (select from public.stock_moves m where m.order_id = o.id and m.reason = 'reserva')
     and not exists (select from public.stock_moves m where m.order_id = o.id and m.reason = 'devolucao');
 
--- Igual à anterior, menos em três pontos: o que está reservado sai dos pedidos, e não do histórico,
--- a diferença que não cabe no estoque de partida fica anotada em owed, e os códigos recusados há mais de 10 minutos são apagados.
+-- Igual à anterior, menos em quatro pontos: o que está reservado sai dos pedidos, e não do histórico, a diferença que não cabe
+-- no estoque de partida fica anotada em owed, os pedidos ficam por uma hora em vez de meia, e o código do que saiu fica recusado.
 create or replace function private.reset_demo() returns void
 language plpgsql set search_path = '' as $$
 begin
   -- espera as compras em andamento e segura as novas até o fim, na mesma ordem que elas usam
   perform from public.editions order by book_id, kind for update;
 
-  delete from public.orders where visitor is null or (status <> 'pendente' and created_at < now() - interval '30 minutes');
+  -- um Pix ainda pode ser pago 51 minutos depois do pedido: com uma hora, nenhum some logo depois de pago.
+  -- Outra aba ainda pode enviar o mesmo pedido: sem o código recusado, ele voltaria a reservar
+  with gone as (
+    delete from public.orders where visitor is null or (status <> 'pendente' and created_at < now() - interval '1 hour')
+    returning code_hash, status, visitor
+  )
+  insert into private.refused_codes select code_hash, status from gone where visitor is not null;
   delete from public.stock_moves where order_id is null;
 
   -- só muda as linhas que estão diferentes: cada mudança é enviada às lojas abertas
@@ -217,7 +226,8 @@ begin
 
   perform private.add_sample_orders();
   delete from private.panel_changes;
-  delete from private.refused_codes where at < now() - interval '10 minutes'; -- nenhum pedido demora tanto para chegar
+  -- o navegador confere o código logo antes de enviar e desiste em 30 segundos: 10 minutos depois da última resposta, nada mais está a caminho
+  delete from private.refused_codes where at < now() - interval '10 minutes';
   delete from public.stripe_events where received_at < now() - interval '1 day';
   delete from auth.users where is_anonymous and created_at < now() - interval '1 day';
 end $$;

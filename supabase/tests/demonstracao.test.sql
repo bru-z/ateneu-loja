@@ -1,7 +1,7 @@
 -- Limites da demonstração e a volta ao início. Uso: npx supabase test db
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(81);
+select plan(86);
 
 create function pg_temp.enter(p_n int) returns text language sql as $$
   select set_config('request.jwt.claims', format('{"sub":"00000000-0000-0000-0000-%s","is_anonymous":true}', lpad(p_n::text, 12, '0')), true) $$;
@@ -67,11 +67,11 @@ update public.editions set stock = 10, price_cents = 5000 where book_id = 'o-idi
 update private.start_editions set stock = 10, price_cents = 5000 where book_id = 'o-idiota';
 do $$ begin
   perform pg_temp.buy(201, 201, 3); -- fica: à espera de pagamento
-  perform pg_temp.buy(202, 202, 2); perform public.settle_order(pg_temp.id(202), 'pago', 10000); -- fica: pago agora há pouco
-  perform pg_temp.buy(203, 203, 1); perform public.settle_order(pg_temp.id(203), 'pago', 5000); -- sai: pago há 31 minutos
+  perform pg_temp.buy(202, 202, 2); perform public.settle_order(pg_temp.id(202), 'pago', 10000); -- fica: feito há 59 minutos
+  perform pg_temp.buy(203, 203, 1); perform public.settle_order(pg_temp.id(203), 'pago', 5000); -- sai: feito há 61 minutos
   perform pg_temp.buy(204, 204, 1); perform public.settle_order(pg_temp.id(204), 'cancelado'); -- fica, mas os livros já voltaram
   perform pg_temp.buy(205, 205, 3, 'capa-dura'); -- fica: vencido, mas ainda sem resposta do Stripe
-  update public.orders set created_at = now() - interval '31 minutes' where visitor in (pg_temp.who(203), pg_temp.who(205));
+  update public.orders o set created_at = now() - make_interval(mins => m) from (values (202, 59), (203, 61), (205, 31)) v(n, m) where o.visitor = pg_temp.who(n);
   perform pg_temp.enter(6);
   perform public.panel_edit_edition('o-idiota', 'brochura', -4, 9900);
   perform public.panel_edit_edition('o-idiota', 'colecionador', 7);
@@ -82,7 +82,7 @@ select is(pg_temp.stock('brochura'), 0, 'antes: 10 − 3 − 2 − 1 − 4 na br
 insert into auth.users (id, is_anonymous, created_at) values (pg_temp.who(901), true, now() - interval '25 hours'), (pg_temp.who(902), true, now() - interval '23 hours'), (pg_temp.who(903), false, now() - interval '90 days');
 create temp table before as select book_id, kind, xmin::text as version from public.editions where book_id not in ('o-idiota', 'dom-casmurro');
 delete from private.refused_codes;
-insert into private.refused_codes values ('\x01', now() - interval '11 minutes'), ('\x02', now() - interval '9 minutes');
+insert into private.refused_codes values ('\x01', 'cancelado', now() - interval '11 minutes'), ('\x02', 'cancelado', now() - interval '9 minutes');
 select lives_ok('select private.reset_demo()', 'a loja volta ao início');
 select is_empty($$ select from public.editions e join before b using (book_id, kind) where e.xmin::text <> b.version $$, 'quem já estava igual não é tocado: nada é enviado às lojas à toa');
 select is(pg_temp.stock('brochura'), 5, 'brochura: 10 de partida, menos os 5 dos pedidos que ficaram');
@@ -92,7 +92,19 @@ select is_empty($$ select from public.editions e join private.start_editions s u
 select results_eq($$ select visitor from public.orders where visitor is not null order by visitor $$, $$ select pg_temp.who(n) from unnest(array[201, 202, 204, 205]) n $$, 'só o pedido pago há mais tempo sai');
 select is((select stock_before || '→' || stock_after from public.stock_moves where reason = 'reinicio' and book_id = 'o-idiota' and kind = 'brochura'), '0→5', 'o histórico explica a mudança');
 select is((select count(*) from private.panel_changes), 0::bigint, 'o limite do painel recomeça');
-select results_eq('select code_hash from private.refused_codes', $$ values ('\x02'::bytea) $$, 'os códigos recusados há mais de 10 minutos são apagados');
+select results_eq('select code_hash, status from private.refused_codes order by at', $$ values ('\x02'::bytea, 'cancelado'), (private.hash_code(pg_temp.code(203)), 'pago') $$,
+  'os códigos recusados há mais de 10 minutos saem, e entra o do pedido apagado, sem os de exemplo');
+select is(pg_temp.buy(203, 203), '{"status": "pago"}', 'enviado de novo, ele não reserva: já foi pago');
+select is((select status from public.get_order_to_cancel(pg_temp.code(203))), 'pago', 'e cancelar diz o mesmo');
+create function pg_temp.still_refused(p_ask text) returns bigint language plpgsql as $$ begin
+  update private.refused_codes set at = now() - interval '11 minutes';
+  execute p_ask;
+  perform private.reset_demo();
+  return (select count(*) from private.refused_codes where code_hash = private.hash_code(pg_temp.code(203)));
+end $$;
+select is(pg_temp.still_refused('select pg_temp.buy(203, 203)'), 1::bigint, 'enquanto alguma aba pergunta por ele, o código continua recusado,');
+select is(pg_temp.still_refused('select public.get_order_to_cancel(pg_temp.code(203))'), 1::bigint, 'também ao cancelar');
+select is(pg_temp.still_refused('select 1'), 0::bigint, 'sem perguntas, sai');
 select is((select count(*) from public.orders where visitor is null), 5::bigint, 'há cinco pedidos de exemplo');
 select results_eq($$ select o.total_cents from public.orders o where visitor is null and total_cents <> shipping_cents + (select sum(price_cents * quantity) from public.order_items i where i.order_id = o.id) $$, array[]::integer[], 'com os totais certos');
 select is((select count(*) from public.stock_moves where order_id in (select id from public.orders where visitor is null)), 0::bigint, 'que não mexem no estoque');
@@ -151,7 +163,7 @@ select is(public.settle_order(pg_temp.id(341), 'pago', 15000), 'pago', 'um dos t
 select is(pg_temp.drop_all(342, 343), array[0, 2], 'os outros devolvem só o que cabe: 5 de partida menos os 3 vendidos');
 select is(public.settle_order(pg_temp.id(342), 'cancelado'), 'cancelado', 'cancelar de novo');
 select is(pg_temp.stock('brochura'), 2, 'não devolve outra vez');
-update public.orders set created_at = now() - interval '31 minutes' where id = pg_temp.id(341);
+update public.orders set created_at = now() - interval '61 minutes' where id = pg_temp.id(341);
 select lives_ok('select private.reset_demo()', 'quando o pedido pago sai da demonstração,');
 select is(array[pg_temp.stock('brochura'), pg_temp.owed()], array[5, 0], 'a loja volta inteira ao início');
 

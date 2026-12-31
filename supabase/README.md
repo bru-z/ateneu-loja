@@ -55,7 +55,7 @@ Qualquer pessoa pode comprar e mexer no painel. Estes são os limites, todos con
 | Mudanças no painel | 15 por minuto e 60 por hora para cada visitante; 400 por hora somando todos |
 
 - **Entrada:** na primeira compra, ou ao abrir o painel, o visitante recebe uma entrada anônima do Supabase (`site/js/visita.js`). Antes dela, o Turnstile, da Cloudflare, confere se é uma pessoa. Quem só olha a loja não passa por isso.
-- **Volta ao início:** a cada hora cheia, `private.reset_demo` devolve preços e estoque aos valores de `private.start_editions` e recria os pedidos de exemplo. Ficam os pedidos à espera de pagamento e os dos últimos 30 minutos, com os livros deles fora do estoque. Se eles somarem mais do que o estoque de partida (o painel pode ter aumentado), a diferença fica anotada em `start_editions.owed` e é descontada quando essas reservas voltarem. A compra feita depois da volta ao início não entra nessa conta: cancelada, devolve tudo.
+- **Volta ao início:** a cada hora cheia, `private.reset_demo` devolve preços e estoque aos valores de `private.start_editions` e recria os pedidos de exemplo. Ficam os pedidos à espera de pagamento e os da última hora, com os livros deles fora do estoque. O código de um pedido apagado continua recusado por pelo menos 10 minutos, para uma aba atrasada não fazer o pedido de novo. Se eles somarem mais do que o estoque de partida (o painel pode ter aumentado), a diferença fica anotada em `start_editions.owed` e é descontada quando essas reservas voltarem. A compra feita depois da volta ao início não entra nessa conta: cancelada, devolve tudo.
 - **Limpeza:** entradas anônimas com mais de um dia são apagadas na mesma rotina.
 
 Para voltar ao início na hora: `select private.reset_demo();` no SQL Editor.

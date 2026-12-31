@@ -38,9 +38,13 @@ const Checkout = (() => {
     } finally { clearTimeout(timer); }
   }
   const ask = (action, { code, items, delivery }, headers = {}) => post("functions/v1/checkout", { action, code, items, delivery }, headers, 30000);
+  // Outra aba já viu este pedido pago ou cancelado, ou fez o seguinte, o que só acontece depois de este terminar.
+  const ended = o => { const now = last(); return !!now.code && (now.code !== o.code || (!!now.items && !now.open)); };
   // só criar um pedido pede a entrada de visitante: é por ela que o banco conta os pedidos de cada pessoa
   async function create(o, box) {
     const res = await Visitor.run(async (_, session) => {
+      // a conferência contra robôs pode esperar um clique por muito tempo: só envia se este ainda for o pedido atual
+      if (ended(o)) return { data: { existing: true } };
       try { return { data: await ask("create", o, { authorization: `Bearer ${session.access_token}` }) }; }
       catch (e) { if (e.status === 401) return { status: 401, error: e }; throw e; }
     }, box);
@@ -77,7 +81,7 @@ const Checkout = (() => {
     }
     let next = { code, items, delivery, open: true, inCart: items.map(inCart) };
     const now = last();
-    if (now.items && now.code !== before.code) { // outra aba fez um pedido enquanto esta esperava
+    if (now.code && now.code !== before.code && (now.items || now.code !== code)) { // outra aba andou na frente enquanto esta esperava
       if (!same(now)) return { existing: true };
       next = now; // a mesma compra: as duas vão para o mesmo pagamento
     } else save(next); // guardado antes do envio: se a resposta se perder, tentar de novo não cria outro pedido
@@ -87,18 +91,17 @@ const Checkout = (() => {
   // Envia o pedido. Devolve uma das respostas de start, ou null se ele já venceu ou foi cancelado.
   async function send(o, box) {
     const res = await create(o, box);
-    const now = last(), replaced = now.code && now.code !== o.code;
-    if (res.url) {
-      // outra aba já viu este pedido pago ou cancelado, ou fez o seguinte, o que só acontece depois de este terminar
-      if (replaced || (now.items && !now.open)) return { existing: true };
+    if (res.url && !ended(o)) {
       save({ ...o, link: true });
       return res;
     }
     if (res.missing || res.busy) {
-      if (!replaced && !now.link) save({ code: o.code }); // com link, outra aba conseguiu fazer este mesmo pedido
+      const now = last();
+      if (now.code === o.code && !now.link) save({ code: o.code }); // com link, outra aba conseguiu fazer este mesmo pedido
       return res;
     }
-    if (res.other || isPaid(res.closed)) return { existing: true }; // other: outra aba usou o código com outra sacola
+    // other: outra aba usou o código com outra sacola
+    if (res.existing || res.url || res.other || isPaid(res.closed)) return { existing: true };
     return res.closed === "pendente" ? { waiting: true } : null;
   }
 
