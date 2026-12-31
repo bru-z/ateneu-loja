@@ -1,7 +1,7 @@
 -- Limites da demonstração e a volta ao início. Uso: npx supabase test db
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(68);
+select plan(80);
 
 create function pg_temp.enter(p_n int) returns text language sql as $$
   select set_config('request.jwt.claims', format('{"sub":"00000000-0000-0000-0000-%s","is_anonymous":true}', lpad(p_n::text, 12, '0')), true) $$;
@@ -151,6 +151,23 @@ select is(pg_temp.stock('brochura'), 2, 'não devolve outra vez');
 update public.orders set created_at = now() - interval '31 minutes' where id = pg_temp.id(341);
 select lives_ok('select private.reset_demo()', 'quando o pedido pago sai da demonstração,');
 select is(array[pg_temp.stock('brochura'), pg_temp.owed()], array[5, 0], 'a loja volta inteira ao início');
+
+-- a compra feita depois da volta ao início não paga a conta das antigas
+select pg_temp.scene(350);
+select is(public.panel_edit_edition('o-idiota', 'brochura', 2) ->> 'stock', '2', 'o painel põe mais dois à venda');
+select ok(pg_temp.buy(354, 354, 2) ? 'id', 'alguém compra os dois');
+select is(pg_temp.drop_all(354), array[2], 'e cancela antes dos pedidos antigos: os dois voltam');
+select is(pg_temp.owed(), 3, 'e a conta das antigas não muda');
+select ok(pg_temp.buy(355, 355, 1) ? 'id', 'um deles é vendido de novo');
+select is(pg_temp.drop_all(351, 352, 355, 353), array[1, 4, 5, 7], 'no fim, os cinco de partida mais os dois do painel');
+
+select pg_temp.scene(360);
+select is(public.panel_edit_edition('o-idiota', 'brochura', 2) ->> 'stock', '2', 'de novo, mais dois do painel');
+select ok(pg_temp.buy(364, 364, 2) ? 'id', 'comprados');
+select lives_ok('select private.reset_demo()', 'e a loja volta ao início outra vez');
+select is(array[pg_temp.stock('brochura'), pg_temp.owed()], array[0, 5], 'agora os quatro pedidos entram na conta: 3 + 3 + 2 + 2, para 5 de partida');
+select is(pg_temp.drop_all(364, 361, 363, 362), array[0, 0, 2, 5], 'e o final é o estoque de partida');
+select is((select count(*) from public.orders where held_since is not null and visitor is not null), 0::bigint, 'sem nenhum livro preso');
 
 /* ---------------- Quem pode chamar ---------------- */
 select is_empty($$ select p.proname, r from pg_proc p, unnest(array['anon', 'authenticated', 'service_role']) r where p.pronamespace = 'private'::regnamespace and has_function_privilege(r, p.oid, 'EXECUTE') $$, 'ninguém de fora chama as peças internas');

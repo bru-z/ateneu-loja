@@ -804,9 +804,6 @@
     btn.setAttribute("aria-disabled", "true");
     btn.textContent = "Reservando os livros…";
     try {
-      // a sacola guarda o que a pessoa está vendo, já limitado pelo estoque: é isso que sai dela depois do pagamento
-      buying().forEach(i => { i.qty = qtyOf(i); });
-      storeCart();
       const res = await Checkout.start(buying().map(i => ({ book: i.id, ed: i.ed, qty: qtyOf(i) })), order.way, $("#payCheck"));
       if (res.missing) {
         mine.clear(); // o pedido anterior, se havia um, foi cancelado
@@ -822,7 +819,7 @@
         notice = `O pagamento do seu pedido anterior ainda está em andamento. Espere a confirmação para fazer outro: sua sacola continua guardada.<br><a class="order__link" href="pedido.html?andamento">Acompanhar o pedido</a>`;
       } else {
         // preço mudado com o site aberto: a página do pedido mostra o novo total antes do pagamento
-        location.href = res.paid ? "pedido.html" : res.total === shownTotal ? res.url : "pedido.html?conferir";
+        location.href = res.existing ? "pedido.html" : res.total === shownTotal ? res.url : "pedido.html?conferir";
         return;
       }
     } catch (e) {

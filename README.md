@@ -83,7 +83,7 @@ Só a pasta `site/` vai para o ar. Para rodar tudo no seu computador, siga o [gu
 direção. Defini o que a loja deveria fazer, para quem e como deveria parecer, e aprovei cada etapa antes da seguinte.
 É assim que eu trabalho, e prefiro deixar isso claro desde o começo.
 
-O banco tem 204 testes automáticos, que cobrem permissões, disputa pela última unidade, pagamentos repetidos e limites. As
+O banco tem 216 testes automáticos, que cobrem permissões, disputa pela última unidade, pagamentos repetidos e limites. As
 telas foram testadas no Chrome, no computador e em celulares a partir de 320 px, também só com o teclado e com a opção de
 reduzir movimento ligada. Ainda falta testar no Safari, no Firefox e com um leitor de tela.
 
@@ -167,7 +167,7 @@ Only the `site/` folder goes online. To run everything on your computer, follow 
 direction. I decided what the shop should do, who it is for and how it should look, and approved each step before the
 next. This is how I work, and I prefer to make that clear from the start.
 
-The database has 204 automated tests, covering permissions, the race for the last copy, repeated payments and limits. The
+The database has 216 automated tests, covering permissions, the race for the last copy, repeated payments and limits. The
 screens were tested in Chrome, on desktop and on phones from 320 px wide, also with the keyboard only and with the reduce
 motion setting on. It has not been tested yet in Safari, in Firefox or with a screen reader.
 

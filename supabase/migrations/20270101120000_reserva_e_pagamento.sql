@@ -39,17 +39,16 @@ end $$;
 grant execute on function public.set_order_session(uuid, text), public.cancel_unopened_order(uuid) to service_role;
 
 /* ---------------- Reserva e volta ao início ---------------- */
--- verdadeiro enquanto os livros do pedido estão fora do estoque
-alter table public.orders add column holds_stock boolean not null default false;
-update public.orders o set holds_stock = true
-  where exists (select from public.stock_moves m where m.order_id = o.id and m.reason = 'reserva')
-    and not exists (select from public.stock_moves m where m.order_id = o.id and m.reason = 'devolucao');
+-- desde quando os livros do pedido estão fora do estoque. Vazio: não estão
+alter table public.orders add column held_since timestamptz;
 
 -- Unidades reservadas além do estoque de partida. Acontece quando o painel aumenta o estoque, alguém compra
--- e a loja volta ao início: o estoque para em zero, e a diferença é descontada quando as reservas voltarem.
-alter table private.start_editions add column owed integer not null default 0 check (owed >= 0);
+-- e a loja volta ao início: o estoque para em zero, e a diferença é descontada quando essas reservas voltarem.
+alter table private.start_editions
+  add column owed integer not null default 0 check (owed >= 0),
+  add column owed_since timestamptz; -- a volta ao início que fez a conta: só entram as reservas anteriores a ela
 
--- igual à anterior, com o desconto na devolução
+-- igual à anterior, com o desconto na devolução. A reserva feita depois da volta ao início devolve tudo o que tirou
 create or replace function private.move_stock(p_order uuid, p_sign integer, p_reason text) returns void
 language plpgsql set search_path = '' as $$
 begin
@@ -57,9 +56,10 @@ begin
   perform from public.editions e join public.order_items i using (book_id, kind)
     where i.order_id = p_order order by e.book_id, e.kind for update of e;
   with change as (
-    select i.book_id, i.kind, p_sign * i.quantity as units, case when p_sign > 0 then least(i.quantity, coalesce(s.owed, 0)) else 0 end as owed
-    from public.order_items i left join private.start_editions s using (book_id, kind)
-    where i.order_id = p_order
+    select i.book_id, i.kind, p_sign * i.quantity as units,
+           case when p_sign > 0 and o.held_since < s.owed_since then least(i.quantity, s.owed) else 0 end as owed
+    from public.orders o join public.order_items i on i.order_id = o.id left join private.start_editions s using (book_id, kind)
+    where o.id = p_order
   ), settled as (
     update private.start_editions s set owed = s.owed - c.owed from change c
     where c.owed > 0 and s.book_id = c.book_id and s.kind = c.kind
@@ -70,8 +70,14 @@ begin
   )
   insert into public.stock_moves (book_id, kind, reason, stock_before, stock_after, order_id)
   select book_id, kind, p_reason, stock_before, stock_after, p_order from moved;
-  update public.orders set holds_stock = p_sign < 0 where id = p_order;
+  -- a hora do relógio, e não a do começo da transação: as edições já estão travadas, e a ordem com a volta ao início é exata
+  update public.orders set held_since = case when p_sign < 0 then clock_timestamp() end where id = p_order;
 end $$;
+
+-- os pedidos que já existem. Vem depois da função: uma compra feita durante a atualização não fica de fora
+update public.orders o set held_since = o.created_at
+  where exists (select from public.stock_moves m where m.order_id = o.id and m.reason = 'reserva')
+    and not exists (select from public.stock_moves m where m.order_id = o.id and m.reason = 'devolucao');
 
 -- Igual à anterior, menos em dois pontos: o que está reservado sai dos pedidos, e não do histórico,
 -- e a diferença que não cabe no estoque de partida fica anotada em owed.
@@ -91,13 +97,13 @@ begin
     from public.editions e join private.start_editions s using (book_id, kind)
       left join (select i.book_id, i.kind, sum(i.quantity)::integer as quantity
                  from public.order_items i join public.orders o on o.id = i.order_id
-                 where o.holds_stock group by i.book_id, i.kind) held using (book_id, kind)
+                 where o.held_since is not null group by i.book_id, i.kind) held using (book_id, kind)
   ), noted as (
     insert into public.stock_moves (book_id, kind, reason, stock_before, stock_after)
     select book_id, kind, 'reinicio', before, after from goal where before <> after
   ), owing as (
-    update private.start_editions s set owed = g.owed from goal g
-    where g.book_id = s.book_id and g.kind = s.kind and s.owed <> g.owed
+    update private.start_editions s set owed = g.owed, owed_since = clock_timestamp() from goal g
+    where g.book_id = s.book_id and g.kind = s.kind and (g.owed > 0 or s.owed > 0)
   )
   update public.editions e set price_cents = g.price_cents, stock = g.after from goal g
     where g.book_id = e.book_id and g.kind = e.kind and (e.price_cents <> g.price_cents or e.stock <> g.after);
@@ -107,3 +113,7 @@ begin
   delete from public.stripe_events where received_at < now() - interval '1 day';
   delete from auth.users where is_anonymous and created_at < now() - interval '1 day';
 end $$;
+
+-- A versão anterior não anotava a diferença das reservas que já atravessaram uma volta ao início.
+-- Voltar ao início agora, como a loja faz a cada hora, acerta essa conta.
+select private.reset_demo();

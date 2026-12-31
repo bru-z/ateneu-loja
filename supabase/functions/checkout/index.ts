@@ -59,7 +59,8 @@ async function create(code: string, items: unknown, delivery: unknown, visitor: 
     session = await openPayment(order);
   } catch (e) {
     // o link não saiu daqui: os livros voltam na hora, a não ser que outra chamada deste pedido já tenha entregado o dela
-    await rpc("cancel_unopened_order", { p_order: order.id });
+    // ou esteja abrindo o pagamento agora (409: a mesma chave em uso no Stripe)
+    if ((e as { statusCode?: number }).statusCode !== 409) await rpc("cancel_unopened_order", { p_order: order.id });
     throw e;
   }
   // o link só é entregue se o pedido continua em aberto: ele pode ter sido cancelado enquanto o pagamento abria
