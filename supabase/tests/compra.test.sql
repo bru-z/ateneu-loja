@@ -2,9 +2,9 @@
 -- Tudo aqui roda em uma transação desfeita no fim: os dados não mudam.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(57);
+select plan(78);
 
-delete from public.stock_moves; delete from public.orders;
+delete from public.stock_moves; delete from public.orders; delete from private.refused_codes;
 update public.editions set stock = 5, price_cents = 5000 where book_id = 'o-idiota' and kind = 'brochura';
 update public.editions set stock = 1, price_cents = 9000 where book_id = 'o-idiota' and kind = 'capa-dura';
 update public.editions set stock = 2 where book_id = 'o-idiota' and kind = 'colecionador';
@@ -76,6 +76,33 @@ select is(pg_temp.stock('colecionador'), 1, 'e devolve os livros');
 select is(public.set_order_session(pg_temp.id(22), 'cs_c'), 'cancelado', 'o pagamento que abriu tarde não vale: o pedido já foi cancelado');
 select is((select stripe_session from public.orders where id = pg_temp.id(22)), null, 'nem fica guardado');
 select is(public.set_order_session(gen_random_uuid(), 'cs_d'), null, 'pedido que não existe mais também não');
+
+/* ---------------- Um pedido por vez ---------------- */
+update public.editions set stock = 5 where book_id = 'o-idiota' and kind = 'brochura';
+create function pg_temp.to_cancel(n int) returns text language sql as $$ select concat_ws(' ', status, session, id = pg_temp.id(n)) from public.get_order_to_cancel(pg_temp.code(n)) $$;
+create function pg_temp.again(n int, p_items jsonb, p_delivery text) returns jsonb language sql as $$ select public.create_order(pg_temp.code(n), p_items, p_delivery, gen_random_uuid()) $$;
+select is(pg_temp.to_cancel(31), 'cancelado', 'dá para cancelar um pedido que ainda não chegou');
+select is(pg_temp.to_cancel(31), 'cancelado', 'e repetir');
+select is(pg_temp.again(31, jsonb_build_array(pg_temp.item('brochura', 2)), 'retirada'), '{"status": "cancelado"}', 'quando ele chega, já está cancelado');
+select is(pg_temp.id(31), null, 'não vira pedido');
+select is(pg_temp.stock('brochura'), 5, 'nem reserva livros');
+select is((select count(*) from private.refused_codes), 1::bigint, 'só o código recusado fica anotado');
+select ok(pg_temp.again(32, jsonb_build_array(pg_temp.item('brochura', 2)), 'retirada') ? 'id', 'outro código continua valendo');
+select is(pg_temp.to_cancel(32), 'pendente t', 'o pedido que já chegou é devolvido como está,');
+select is((select count(*) from private.refused_codes), 1::bigint, 'sem anotar nada');
+select is(pg_temp.again(32, m.items, m.delivery), '{"other": true}', m.why) from (values
+  (jsonb_build_array(pg_temp.item('brochura', 1)), 'retirada', 'o mesmo código com outra quantidade é recusado'),
+  (jsonb_build_array(pg_temp.item('brochura', 2), pg_temp.item('colecionador', 1)), 'retirada', 'com mais um livro também'),
+  (jsonb_build_array(pg_temp.item('brochura', 2)), 'entrega', 'com outra entrega também')) m(items, delivery, why);
+select is(pg_temp.again(32, jsonb_build_array(pg_temp.item('brochura', 1), pg_temp.item('brochura', 1)), 'retirada') ->> 'id', pg_temp.id(32)::text, 'a mesma sacola, escrita de outro jeito, é o mesmo pedido');
+select is(pg_temp.stock('brochura'), 3, 'e nada disso reserva de novo');
+select is(public.settle_order(pg_temp.id(32), 'cancelado'), 'cancelado', 'depois de cancelado,');
+select is(pg_temp.again(32, jsonb_build_array(pg_temp.item('brochura', 1)), 'retirada') ->> 'status', 'cancelado', 'o código não serve para outra sacola');
+select is(pg_temp.to_cancel(1), 'pago t', 'cancelar um pedido pago devolve que ele está pago');
+select throws_ok(format('select public.get_order_to_cancel(%L)', c), '22023', null, 'código fora do formato é recusado') from unnest(array['abc', null]) c;
+insert into private.refused_codes select sha256(n::text::bytea) from generate_series(1, 999) n;
+select throws_ok(format('select public.get_order_to_cancel(%L)', pg_temp.code(33)), '54000', null, 'há um limite de códigos anotados');
+select is(pg_temp.to_cancel(1), 'pago t', 'que não atrapalha os pedidos que existem');
 
 /* ---------------- Pedidos vencidos ---------------- */
 select lives_ok(format('select public.create_order(%L, %L, %L, gen_random_uuid())', pg_temp.code(6), jsonb_build_array(pg_temp.item('brochura', 1)), 'retirada'), 'mais um pedido');

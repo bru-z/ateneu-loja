@@ -78,7 +78,7 @@
     current = order;
     if (order?.status !== "pendente") confirming = processing = moved = false;
     if (!order) return show(Checkout.exists()
-      ? ["book", "Este pedido já saiu da demonstração", "A cada hora, a loja volta ao início e os pedidos antigos são apagados.", ["shop"]]
+      ? ["book", "Este pedido não está mais na loja", "Ele foi cancelado antes de ficar pronto, ou foi apagado quando a loja voltou ao início, o que acontece a cada hora.", ["shop"]]
       : ["book", "Nenhum pedido por aqui", "O último pedido aparece só no navegador em que foi feito.", ["shop"]]);
     if (confirming && order.status === "pendente") {
       if (Date.now() - since > POLL_FOR) {

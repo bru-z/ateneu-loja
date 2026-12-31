@@ -1,7 +1,7 @@
 -- Limites da demonstração e a volta ao início. Uso: npx supabase test db
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(80);
+select plan(81);
 
 create function pg_temp.enter(p_n int) returns text language sql as $$
   select set_config('request.jwt.claims', format('{"sub":"00000000-0000-0000-0000-%s","is_anonymous":true}', lpad(p_n::text, 12, '0')), true) $$;
@@ -81,6 +81,8 @@ end $$;
 select is(pg_temp.stock('brochura'), 0, 'antes: 10 − 3 − 2 − 1 − 4 na brochura');
 insert into auth.users (id, is_anonymous, created_at) values (pg_temp.who(901), true, now() - interval '25 hours'), (pg_temp.who(902), true, now() - interval '23 hours'), (pg_temp.who(903), false, now() - interval '90 days');
 create temp table before as select book_id, kind, xmin::text as version from public.editions where book_id not in ('o-idiota', 'dom-casmurro');
+delete from private.refused_codes;
+insert into private.refused_codes values ('\x01', now() - interval '11 minutes'), ('\x02', now() - interval '9 minutes');
 select lives_ok('select private.reset_demo()', 'a loja volta ao início');
 select is_empty($$ select from public.editions e join before b using (book_id, kind) where e.xmin::text <> b.version $$, 'quem já estava igual não é tocado: nada é enviado às lojas à toa');
 select is(pg_temp.stock('brochura'), 5, 'brochura: 10 de partida, menos os 5 dos pedidos que ficaram');
@@ -90,6 +92,7 @@ select is_empty($$ select from public.editions e join private.start_editions s u
 select results_eq($$ select visitor from public.orders where visitor is not null order by visitor $$, $$ select pg_temp.who(n) from unnest(array[201, 202, 204, 205]) n $$, 'só o pedido pago há mais tempo sai');
 select is((select stock_before || '→' || stock_after from public.stock_moves where reason = 'reinicio' and book_id = 'o-idiota' and kind = 'brochura'), '0→5', 'o histórico explica a mudança');
 select is((select count(*) from private.panel_changes), 0::bigint, 'o limite do painel recomeça');
+select results_eq('select code_hash from private.refused_codes', $$ values ('\x02'::bytea) $$, 'os códigos recusados há mais de 10 minutos são apagados');
 select is((select count(*) from public.orders where visitor is null), 5::bigint, 'há cinco pedidos de exemplo');
 select results_eq($$ select o.total_cents from public.orders o where visitor is null and total_cents <> shipping_cents + (select sum(price_cents * quantity) from public.order_items i where i.order_id = o.id) $$, array[]::integer[], 'com os totais certos');
 select is((select count(*) from public.stock_moves where order_id in (select id from public.orders where visitor is null)), 0::bigint, 'que não mexem no estoque');

@@ -44,6 +44,7 @@ async function create(code: string, items: unknown, delivery: unknown, visitor: 
   const order = await rpc("create_order", { p_code: code, p_items: items, p_delivery: delivery, p_visitor: visitor });
   if (order.missing) return { missing: order.missing };
   if (order.busy) return { busy: order.busy };
+  if (order.other) return { other: true };
   if (order.status !== "pendente") return { closed: order.status };
   const overdue = Date.parse(order.expires_at) < Date.now();
   if (order.session && !overdue) {
@@ -79,8 +80,8 @@ async function resume(code: string): Answer {
 }
 
 async function cancel(code: string): Answer {
-  const [order] = await rpc("get_order_session", { p_code: code });
-  return { status: order?.status === "pendente" ? await closeOrder(order.id, order.session) : order?.status ?? null };
+  const [order] = await rpc("get_order_to_cancel", { p_code: code }); // sempre responde, mesmo que o pedido ainda não tenha chegado
+  return { status: order.status === "pendente" ? await closeOrder(order.id, order.session) : order.status };
 }
 
 // para continuar ou cancelar basta o código do pedido, que só quem comprou tem

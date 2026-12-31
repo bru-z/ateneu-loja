@@ -22,6 +22,8 @@
 
 O link de pagamento só é entregue depois de o banco confirmar que o pedido continua em aberto, e um pedido com pagamento aberto só é cancelado depois de o Stripe encerrar esse pagamento. Assim, dois cliques, duas abas ou uma queda da internet não deixam um link valendo para um pedido cancelado. Se um Pix está em andamento, o pedido espera: não dá para pagar de novo, cancelar nem começar outro.
 
+Cada navegador tem no máximo um pedido em aberto, mesmo com a loja em várias abas. O código de cada pedido sai do código do anterior, e o banco aceita um pedido só por código. O próximo só é usado depois de o anterior ser pago ou cancelado. Se o cancelamento chega ao banco antes do próprio pedido, o código fica anotado como recusado, e o pedido atrasado já entra cancelado.
+
 O valor pago é comparado com o do pedido. Se for diferente, ou se o pagamento chegar depois do cancelamento, o pedido fica marcado como `revisar`.
 
 A loja não pede nome, endereço nem e-mail. Cada pedido é aberto por um código secreto, guardado só no navegador de quem comprou; o banco guarda apenas o hash dele.
