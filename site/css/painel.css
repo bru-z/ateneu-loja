@@ -58,7 +58,7 @@ a.card:hover { border-color: var(--gold); }
 
 /* estoque */
 .book-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); align-items: center; gap: 10px 24px; padding: 16px 0; border-bottom: 1px solid var(--line); }
-.book-row h2 { font: 600 1.15rem/1.25 var(--f-body); letter-spacing: 0; overflow-wrap: anywhere; }
+.book-row h2 { font: 600 1.15rem/1.25 var(--f-body); font-variant-numeric: lining-nums; letter-spacing: 0; overflow-wrap: anywhere; }
 .book-row p { font-size: 1rem; font-style: italic; color: var(--text-2); }
 .book-row .editions { margin: 0; }
 .book-row .edition { font: inherit; color: inherit; line-height: 1.35; }

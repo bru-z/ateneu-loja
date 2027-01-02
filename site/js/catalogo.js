@@ -31,7 +31,7 @@ const Catalog = (() => {
     return { books: rows.map(toBook), freeShipping: settings.free_shipping_cents, shipping: settings.shipping_cents, maxPerItem: settings.max_per_item };
   }
   const toBook = r => complete({
-    id: r.id, t: r.title, a: r.author, y: r.year, g: r.genres, o: r.country, p: r.pages, s: r.synopsis, best: r.featured,
+    id: r.id, t: r.title, a: r.author, y: r.year, g: r.genres, o: r.country, p: r.pages, s: r.synopsis, best: r.featured, top: r.featured && TOP.has(r.title),
     eds: EDITIONS.flatMap(({ k, n, d }) => r.editions.filter(e => e.kind === k).map(e => ({ k, n, d, price: e.price_cents, stock: e.stock })))
   });
 
@@ -47,7 +47,7 @@ const Catalog = (() => {
     freeShipping: FREE_SHIPPING,
     maxPerItem: Infinity, // sem limite: na conversa, é a loja que decide
     books: LOCAL_BOOKS.map(b => complete({
-      ...b, best: BEST.has(b.t),
+      ...b, best: BEST.has(b.t), top: TOP.has(b.t),
       eds: EDITIONS.map(({ k, n, d, add }) => ({ k, n, d, price: Math.round((b.price + add) * 100), stock: null }))
     }))
   });

@@ -440,6 +440,9 @@ const EDITIONS = [
   { k: "colecionador", n: "Colecionador", d: "couro e ouro",  add: 80 }
 ];
 
+// os que levam o selo "Mais vendido": poucos, para ele continuar chamando a atenção
+const TOP = new Set(["Crime e Castigo","Dom Casmurro","Orgulho e Preconceito","Drácula","A Metamorfose"]);
+
 const ERAS = [
   { k: "antiguidade",  n: "Antiguidade",              d: "c. 2100 a.C. – 476",  min: -9999, max: 475,  txt: "Das tábuas de argila de Uruk aos hexâmetros de Virgílio: nascem o épico, o mito e a tragédia." },
   { k: "medieval",     n: "Idade Média",              d: "476 – 1453",          min: 476,   max: 1452, txt: "Trovadores, canções de gesta e cavaleiros em busca do Graal; Dante desce aos infernos." },

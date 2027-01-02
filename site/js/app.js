@@ -365,7 +365,7 @@
   const cardFoot = b => `<span class="price">${brl(b.price)}${mainLabel(b)}</span>
           ${b.stock ? `<button class="add-mini" data-add="${b.id}">${icon("plus")} Sacola</button>` : SOLD_OUT}`;
   function cardHTML(b, k) {
-    const badge = b.best ? "Mais vendido" : b.y < 1500 ? "Medieval" : b.p >= 900 ? "Edição integral" : "";
+    const badge = b.top ? "Mais vendido" : b.y < 1500 ? "Medieval" : b.p >= 900 ? "Edição integral" : "";
     return `<article class="bcard" data-id="${b.id}" style="--k:${k}" tabindex="0" aria-label="${esc(cardName(b))}">
       <div class="bcard__cover">
         ${badge ? `<span class="bcard__badge">${badge}</span>` : ""}
@@ -1009,12 +1009,13 @@
   const nav = $("#nav"), prog = $("#progress"), top = $("#toTop"), tl = $("#timeline"), fill = $("#tlFill");
   const links = $$(".nav__links a");
   const sections = links.map(a => $(a.getAttribute("href")));
-  let ticking = false;
+  let ticking = false, lastY = scrollY;
   function onScroll() {
     const y = scrollY, h = document.documentElement.scrollHeight - innerHeight;
     nav.classList.toggle("scrolled", y > 40);
     prog.style.transform = `scaleX(${h > 0 ? y / h : 0})`;
-    top.classList.toggle("on", y > innerHeight * 1.2);
+    // só quando a pessoa começa a subir: na descida, o botão ficaria por cima dos livros
+    if (Math.abs(y - lastY) > 4) { top.classList.toggle("on", y < lastY && y > innerHeight * 1.2); lastY = y; }
     // linha do tempo
     const r = tl.getBoundingClientRect();
     const p = Math.max(0, Math.min(1, (innerHeight * .6 - r.top) / r.height));
